@@ -1,21 +1,12 @@
 /**
- * De dónde salen las líneas a revisar.
- *
- * El objetivo es que `npx voseo-check` sin argumentos haga lo correcto en los
- * tres contextos donde se usa: CI sobre un PR, hook de pre-commit, y una
- * corrida manual en una rama. Pedir flags para eso es fricción que termina en
- * que nadie lo corre.
+ * Obtención de las líneas a revisar: selección de modo y lectura de archivos.
  */
 
 import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
-/**
- * Rutas que nunca contienen prosa propia. Van acá y no en `.voseoignore`
- * porque no son una decisión del equipo: un lockfile o un PNG jamás deberían
- * revisarse. `.voseoignore` es para decisiones de contenido.
- */
+/** Rutas sin prosa propia, excluidas siempre. */
 const EXCLUDED_PATTERNS = [
   /(^|\/)node_modules\//,
   /(^|\/)dist\//,
@@ -46,10 +37,7 @@ function git(args) {
 }
 
 /**
- * Igual que `git`, pero para sondeos: devuelve null en vez de lanzar y silencia
- * stderr, porque estas llamadas se hacen justamente para averiguar si algo
- * existe. Sin esto, correr fuera de un repo escupe "fatal: not a git
- * repository" aunque el comando siga andando por el camino del filesystem.
+ * Sondeo: devuelve null en lugar de lanzar, y silencia stderr.
  * @param {string[]} args
  * @returns {string | null}
  */
@@ -66,13 +54,12 @@ function tryGit(args) {
 }
 
 /**
- * Elige el modo mirando el entorno, en orden de especificidad.
+ * Elige el modo según el entorno, en este orden:
  *
- * 1. CI de GitHub sobre un PR: la base del PR es la respuesta correcta y la
- *    sabe el runner, no el usuario.
- * 2. Hay algo en el índice: es un pre-commit, revisar eso.
- * 3. Hay una rama base razonable: comparar contra ella.
- * 4. Nada de lo anterior: el árbol completo, avisando que es una auditoría.
+ *   1. PR en GitHub Actions  → diff contra la base del PR
+ *   2. Índice con contenido  → staged
+ *   3. Rama base detectable  → diff contra ella
+ *   4. Ninguno               → todos los archivos
  *
  * @returns {{ mode: 'base' | 'staged' | 'all', base?: string, reason: string }}
  */
@@ -97,7 +84,7 @@ export function detectMode() {
 }
 
 /**
- * La rama de integración del repo, sin asumir que se llama main.
+ * Primera rama base que exista entre origin/HEAD, develop, main y master.
  * @returns {string | null}
  */
 function findDefaultBase() {
@@ -107,7 +94,7 @@ function findDefaultBase() {
   for (const candidate of [fromHead, 'origin/develop', 'origin/main', 'origin/master']) {
     if (!candidate) continue
     if (tryGit(['rev-parse', '--verify', '--quiet', candidate])) {
-      // Contra la propia rama no tiene sentido comparar.
+      // Comparar una rama contra sí misma no da diff.
       const current = tryGit(['rev-parse', '--abbrev-ref', 'HEAD'])?.trim()
       if (current && candidate.endsWith(`/${current}`)) continue
       return candidate
@@ -118,8 +105,8 @@ function findDefaultBase() {
 }
 
 /**
- * `--unified=0` deja solo las líneas realmente añadidas, sin contexto: sin eso
- * una línea vecina intacta se reportaría como hallazgo nuevo en cada commit.
+ * Diff del modo pedido. `--unified=0` evita que las líneas de contexto se
+ * cuenten como añadidas.
  * @param {{ mode: string, base?: string }} options
  * @returns {string}
  */
@@ -157,7 +144,7 @@ export function collectAddedLines(diff, isIgnoredByConfig, paths = []) {
       continue
     }
 
-    // "+++" ya se consumió arriba, así que aquí un "+" es siempre contenido.
+    // El "+++" del encabezado ya se consumió arriba.
     if (raw.startsWith('+')) {
       if (file && !isExcluded(file, isIgnoredByConfig) && matchesPaths(file, paths)) {
         added.push({ file, line: lineNumber, text: raw.slice(1) })
@@ -170,10 +157,9 @@ export function collectAddedLines(diff, isIgnoredByConfig, paths = []) {
 }
 
 /**
- * ¿El archivo cae dentro de alguno de los paths pedidos?
- *
- * Un path puede ser un archivo exacto o un directorio; sin paths, todo pasa.
- * @param {string} file ruta relativa a la raíz, con separadores POSIX
+ * ¿El archivo cae dentro de alguno de los paths? Un path puede ser un archivo
+ * exacto o un directorio. Sin paths, todo pasa.
+ * @param {string} file ruta relativa, separadores POSIX
  * @param {string[]} paths
  * @returns {boolean}
  */
@@ -187,9 +173,7 @@ export function matchesPaths(file, paths) {
 }
 
 /**
- * Lista los archivos candidatos: por git si el repo lo permite, y si no
- * recorriendo el filesystem. Lo segundo hace que la herramienta sirva sobre una
- * carpeta suelta, sin repositorio.
+ * Archivos candidatos: los versionados si hay git, si no los del filesystem.
  * @param {string[]} paths
  * @returns {string[]}
  */
@@ -218,11 +202,11 @@ function walk(dir, out) {
   try {
     entries = readdirSync(dir, { withFileTypes: true })
   } catch {
-    // Un path que apunta a un archivo suelto, no a un directorio.
+    // El path apunta a un archivo, no a un directorio.
     try {
       if (statSync(dir).isFile()) out.push(toPosix(dir))
     } catch {
-      /* ruta inexistente: la reporta el CLI, no este recorrido */
+      /* ruta inexistente */
     }
     return
   }
@@ -246,9 +230,7 @@ function toPosix(path) {
 }
 
 /**
- * Todas las líneas de los archivos candidatos. Es una auditoría puntual del
- * estado actual, no el modo de trabajo: los hooks y el CI miran el diff para no
- * volver a reportar lo que ya estaba.
+ * Todas las líneas de los archivos candidatos.
  * @param {(path: string) => boolean} isIgnoredByConfig
  * @param {string[]} [paths]
  * @returns {{ file: string, line: number, text: string }[]}
@@ -268,7 +250,7 @@ export function collectAllLines(isIgnoredByConfig, paths = []) {
       continue // binario, symlink roto o archivo ausente en el working tree
     }
 
-    // Heurística barata para saltar binarios que igual llegaron hasta acá.
+    // Binario que pasó los filtros de extensión.
     if (content.includes('\u0000')) continue
 
     content.split('\n').forEach((text, index) => {

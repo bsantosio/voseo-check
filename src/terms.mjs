@@ -1,36 +1,28 @@
 /**
- * Formas voseantes rioplatenses, con su equivalente en tuteo neutro.
+ * Diccionario de formas voseantes con su equivalente en tuteo neutro.
  *
- * CRITERIO DE INCLUSIÓN: solo formas INEQUÍVOCAS. Una forma entra a la lista
- * únicamente si no colisiona con ninguna palabra válida del español neutro.
+ * REGLA PARA AGREGAR: solo formas inequívocas, que no colisionen con ninguna
+ * palabra válida del español neutro. Todo término nuevo necesita un test
+ * negativo en test/detect.test.mjs con la palabra que podría pisar.
  *
- * Por eso NO se usa un patrón genérico tipo /\w+ás\b/: el futuro de tuteo
- * (harás, podrás, verás, tendrás) y palabras comunes (además, después, inglés,
- * país, jamás, quizás, interés) matchean ese patrón y generarían ruido
- * constante.
+ * NO AGREGAR estas familias, ya evaluadas y descartadas por colisión:
  *
- * EXCLUSIONES DELIBERADAS — no agregar sin releer esto:
+ *   - Imperativos de verbos -ir sueltos (abrí, seguí, escribí, viví, salí,
+ *     subí, elegí, conseguí, recibí, permití, decidí): homógrafos de la 1ª
+ *     persona del pretérito. "yo abrí el archivo" es correcto.
+ *     Con enclítico sí se detectan, vía IMPERATIVO_IR_STEMS.
+ *   - Imperativos de -ar en -é (creé, pasé, dejé): mismo caso.
+ *   - "dale": imperativo de tuteo de dar + le.
+ *   - Léxico compartido con el español de Chile: acá, plata, auto, celular.
  *
- *   1. Imperativos voseantes de verbos -ir: son homógrafos exactos de la 1ª
- *      persona del pretérito perfecto simple, que es español neutro correcto.
- *      "yo abrí el archivo" / "yo seguí el proceso" son válidos.
- *      → abrí, seguí, escribí, viví, salí, subí, elegí, conseguí, recibí,
- *        permití, decidí, partí.
- *
- *   2. Imperativos de verbos -ar en -é: colisionan con la 1ª persona del
- *      pretérito. "yo creé el registro" es válido. → creé, pasé, dejé.
- *
- *   3. "dale": imperativo de tuteo válido de dar + le. "dale el archivo a Juan".
- *
- *   4. Léxico ambiguo o compartido con el español de Chile: acá, onda, mina,
- *      capo, joya, plata, auto, celular.
+ * Tampoco sirve un patrón genérico /\w+ás\b/: pisa el futuro de tuteo (harás,
+ * podrás) y palabras comunes (además, inglés, quizás).
  *
  * @typedef {{ term: string, fix: string, caseSensitive?: boolean }} VoseoTerm
  */
 
 /**
- * Presente de indicativo voseante. El tuteo usa otra terminación en todos
- * estos casos, así que no hay colisión posible.
+ * Presente de indicativo voseante.
  * @type {VoseoTerm[]}
  */
 const PRESENTE = [
@@ -172,9 +164,8 @@ const IMPERATIVO = [
   { term: 'levantá', fix: 'levanta' },
   { term: 'reiniciá', fix: 'reinicia' },
   { term: 'desplegá', fix: 'despliega' },
-  // Reflexivos voseantes, listados uno por uno porque el clítico "te" no se
-  // compone automáticamente (ver CLITICOS). "tomate" queda fuera a propósito:
-  // es la hortaliza.
+  // Reflexivos con "te": van uno por uno porque ese clítico no se compone
+  // automáticamente (ver CLITICOS).
   { term: 'fijate', fix: 'fíjate' },
   { term: 'acordate', fix: 'acuérdate' },
   { term: 'bancate', fix: 'aguanta' },
@@ -246,8 +237,7 @@ const LEXICO = [
 const CLITICOS = ['lo', 'la', 'los', 'las', 'le', 'les', 'me', 'nos']
 
 /**
- * Formas con clítico que SÍ son palabras válidas del español neutro y por eso
- * nunca se reportan.
+ * Formas con clítico que son palabras válidas del español neutro.
  * @type {Set<string>}
  */
 const CLITICO_DENYLIST = new Set([
@@ -260,16 +250,11 @@ const CLITICO_DENYLIST = new Set([
 ])
 
 /**
- * Raíces de imperativos -ir, SOLO para la forma con enclítico.
+ * Raíces de imperativos -ir, SOLO para la forma con enclítico: alimentan
+ * VOSEO_CLITICO_PATTERN sin habilitar el imperativo suelto, que es homógrafo
+ * del pretérito.
  *
- * El imperativo suelto está excluido del diccionario por homografía con el
- * pretérito: "yo abrí el archivo" es correcto. Pero esa ambigüedad desaparece
- * al pegarle el clítico, porque nadie escribe "yo abrime": el neutro usa
- * "ábreme". Por eso estas raíces viven acá y no en IMPERATIVO — entran al
- * patrón de clíticos sin habilitar la forma suelta.
- *
- * El plural en -imos no colisiona: "decimos", "salimos" y "vivimos" terminan
- * en "mos", que no es ninguno de los CLITICOS.
+ * El plural en -imos no colisiona: termina en "mos", que no es un clítico.
  *
  * @type {Map<string, string>}
  */
@@ -294,9 +279,8 @@ const IMPERATIVO_IR_STEMS = new Map([
 ])
 
 /**
- * Raíz del imperativo voseante sin su tilde final: al pegarle un clítico la
- * palabra deja de ser aguda y pierde el acento gráfico (mirá → miralo). Esa
- * forma sin tilde no existe en español neutro, que escribe "míralo".
+ * Raíz del imperativo sin la tilde final: al pegarle un clítico la palabra
+ * deja de ser aguda (mirá → miralo).
  * @type {Map<string, string>}
  */
 const IMPERATIVO_STEMS = new Map([
@@ -340,11 +324,8 @@ export const VOSEO_PATTERN = new RegExp(
 )
 
 /**
- * Imperativo voseante + enclítico (agregalo, contame, decile, quedate).
- *
- * Se compone raíz × clítico en vez de enumerar las ~380 combinaciones: la
- * alternancia queda chica y agregar un imperativo a IMPERATIVO cubre de una
- * todas sus formas pronominales.
+ * Imperativo voseante + enclítico (agregalo, contame, decile). Se compone
+ * raíz × clítico, así que agregar un imperativo cubre todas sus formas.
  */
 export const VOSEO_CLITICO_PATTERN = new RegExp(
   `(?<![\\p{L}\\p{M}])(${[...IMPERATIVO_STEMS.keys()]
@@ -354,12 +335,9 @@ export const VOSEO_CLITICO_PATTERN = new RegExp(
 )
 
 /**
- * Sugerencia para una forma con enclítico, o `null` si la palabra es español
- * neutro válido y no debe reportarse.
- *
- * No se calcula la tilde del tuteo (míralo, cuéntame) porque los irregulares
- * la rompen: "hacelo" es "hazlo", no "hácelo". El linter detecta; la tilde la
- * pone quien corrige.
+ * Sugerencia para una forma con enclítico, o `null` si es español neutro
+ * válido. No devuelve la palabra corregida sino una descripción, porque los
+ * irregulares impiden derivarla ("hacelo" es "hazlo", no "hácelo").
  *
  * @param {string} stem raíz sin tilde, en minúscula
  * @param {string} clitico

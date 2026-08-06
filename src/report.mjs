@@ -1,9 +1,6 @@
 /**
- * Salida para humanos y para GitHub Actions.
- *
- * El default es AVISAR, no fallar. Un linter de estilo que rompe el build el
- * primer día se desactiva el segundo; uno que avisa se lee y el problema se
- * drena solo. `--strict` existe para cuando el equipo ya está listo.
+ * Salida en texto y en JSON. Sin `--strict`, el exit code es 0 aunque haya
+ * hallazgos.
  */
 
 /**
@@ -51,7 +48,7 @@ export function report(findings, { strict, github, quiet, mode }) {
 }
 
 /**
- * Salida legible por máquina, para consumir desde otra herramienta.
+ * Salida en JSON.
  * @param {import('./detect.mjs').Finding[]} findings
  * @param {{ strict: boolean, selection: { mode: string, base?: string, paths?: string[] } }} options
  * @returns {number} exit code

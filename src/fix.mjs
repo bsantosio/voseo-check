@@ -1,13 +1,8 @@
 /**
- * `--fix`: reescribe en disco los términos con reemplazo directo.
+ * `--fix`: reescribe en disco los hallazgos de `kind: 'term'`, conservando
+ * mayúsculas. Los enclíticos se cuentan como omitidos y no se tocan.
  *
- * Solo toca hallazgos de `kind: 'term'`. Los enclíticos quedan afuera porque su
- * corrección no es mecánica: "hacelo" es "hazlo" y no "hácelo", y la tilde voseo-ok
- * neutro depende del irregular. Reemplazarlos automáticamente produciría
- * español mal escrito, que es peor que el voseo que vino a corregir.
- *
- * Reescribe el archivo COMPLETO, no solo las líneas del diff: si una forma
- * aparece dos veces en la misma línea, ambas se corrigen.
+ * Opera sobre el archivo completo, no solo sobre las líneas del diff.
  */
 
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -16,7 +11,6 @@ import { detectInText, ESCAPE_HATCH } from './detect.mjs'
 
 /**
  * Copia el patrón de mayúsculas del original sobre el reemplazo.
- * "Tenés" → "Tienes", "TENÉS" → "TIENES", "tenés" → "tienes". voseo-ok
  * @param {string} original
  * @param {string} replacement
  * @returns {string}
@@ -60,8 +54,8 @@ export function fixContent(content, options = {}) {
         continue
       }
 
-      // Se reemplaza con los mismos límites que usó la detección, para no
-      // pisar la forma cuando aparece dentro de otra palabra.
+      // Mismos límites que la detección: no reemplaza la forma cuando
+      // aparece dentro de otra palabra.
       const pattern = new RegExp(
         `(?<![\\p{L}\\p{M}])${escapeRegex(hit.term)}(?![\\p{L}\\p{M}])`,
         'gu',

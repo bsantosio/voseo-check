@@ -8,9 +8,7 @@ import { describe, it } from 'node:test'
 import { compileIgnore } from '../src/ignore.mjs'
 
 /**
- * Los patrones llegaban antes de un archivo y ahora de la configuración; el
- * helper mantiene los casos escritos con una sola cadena multilínea.
- * @param {string} content
+ * @param {string} content patrones separados por saltos de línea
  */
 function ignoreFrom(content) {
   return compileIgnore(content.split('\n'))

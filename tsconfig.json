@@ -1,5 +1,5 @@
 {
-  "// nota": "El proyecto es JavaScript. TypeScript se usa solo para verificar los tipos del JSDoc y emitir los .d.mts que consumen los usuarios; no hay build de runtime ni dist versionado, porque la composite action ejecuta src/cli.mjs directamente desde el checkout del repo.",
+  "// nota": "El proyecto es JavaScript. tsc solo verifica el JSDoc y emite los .d.mts; no hay build de runtime.",
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
@@ -11,9 +11,7 @@
     "target": "es2022",
     "lib": ["es2022"],
     "strict": true,
-    // En JS `catch (error) { error.message }` es el patrón normal y no hay
-    // sintaxis para anotar el binding. Es la única regla de strict que se
-    // relaja, y solo dentro de los catch.
+    // `catch (error) { error.message }` no tiene forma de anotarse en JSDoc.
     "useUnknownInCatchVariables": false,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,

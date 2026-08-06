@@ -1,10 +1,5 @@
 /**
- * Detección pura: texto entra, hallazgos salen.
- *
- * Este módulo no toca git, ni el filesystem, ni process. Eso vive en
- * `sources.mjs` y `cli.mjs`. La separación existe para que los tests prueben
- * la detección real en vez de una réplica de la lógica, que es como se cuelan
- * las regresiones silenciosas.
+ * Detección: texto entra, hallazgos salen. Sin git ni filesystem.
  */
 
 import {
@@ -19,12 +14,10 @@ import {
 export const ESCAPE_HATCH = 'voseo-ok'
 
 /**
- * `kind` decide qué puede corregirse solo:
+ * `kind` marca qué admite corrección automática:
  *
- *   'term'   — reemplazo directo palabra por palabra (tenés → tienes) voseo-ok
- *   'clitic' — imperativo + enclítico, NO automatizable: la corrección depende
- *              del irregular ("hacelo" es "hazlo", no "hácelo") y la tilde voseo-ok
- *              que el neutro agrega. `--fix` los deja intactos.
+ *   'term'   — reemplazo palabra por palabra, lo aplica `--fix`
+ *   'clitic' — imperativo + enclítico, `--fix` no lo toca
  *
  * @typedef {{ term: string, fix: string, kind: 'term' | 'clitic' }} Hit
  * @typedef {{ file: string, line: number, text: string }} SourceLine
@@ -51,8 +44,6 @@ export function detectInText(text, options = {}) {
     // "SOS" en mayúscula es un acrónimo legítimo, no voseo.
     if (CASE_SENSITIVE_TERMS.has(lower) && term !== lower) continue
 
-    // El término salió de VOSEO_PATTERN, que se construye desde este mismo
-    // mapa, así que la entrada existe; el ?? es para el tipo, no para el flujo.
     hits.push({ term, fix: FIX_BY_TERM.get(lower) ?? '', kind: 'term' })
   }
 
@@ -63,7 +54,6 @@ export function detectInText(text, options = {}) {
     if (fix) hits.push({ term, fix, kind: 'clitic' })
   }
 
-  // Términos que sumó el repo consumidor por configuración.
   if (extraTerms?.size) {
     for (const [term, fix] of extraTerms) {
       const pattern = new RegExp(`(?<![\\p{L}\\p{M}])${escapeRegex(term)}(?![\\p{L}\\p{M}])`, 'giu')

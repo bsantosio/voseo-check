@@ -1,9 +1,8 @@
 /**
- * Tests del detector de voseo. Corre con `npm test`.
+ * Tests del detector.
  *
- * El caso que importa es el NEGATIVO: un linter con falsos positivos se
- * desactiva a la semana. Cada vez que se agregue un término a `src/terms.mjs`,
- * agregar aquí la palabra del español neutro con la que podría colisionar.
+ * Todo término nuevo en `src/terms.mjs` necesita aquí su caso negativo: la
+ * palabra del español neutro con la que podría colisionar.
  */
 
 import assert from 'node:assert/strict'
@@ -13,8 +12,6 @@ import { detectInText } from '../src/detect.mjs'
 import { FIX_BY_TERM } from '../src/terms.mjs'
 
 /**
- * Wrapper sobre el detector real. El test NO replica la lógica a propósito:
- * una réplica se desincroniza y deja pasar regresiones.
  * @param {string} text
  * @returns {string[]} términos detectados, en minúscula
  */
@@ -93,8 +90,8 @@ describe('falsos positivos — español neutro que NO debe reportarse', () => {
       'El tomate del almuerzo, los ajustes generales, un regalo, el intervalo y el modelo.',
     'presente de tuteo sin clítico': 'Él crea la sesión, marca el registro, copia y activa el flag.',
     'primera persona en -o': 'Yo señalo el error, controlo el flujo y calculo el título.',
-    // El sufijo inglés -ate colisionaba con raíz + clítico "te" y llenaba de
-    // ruido cualquier repo de código. Por eso "te" no se compone automáticamente.
+    // El sufijo -ate colisiona con raíz + clítico "te", que por eso no se
+    // compone automáticamente.
     'identificadores en inglés terminados en -ate':
       'CREATE SCHEMA; create_parent(); validate_env(); activate flag; generate token; eliminate row; update template.',
     'palabras en inglés terminadas en -ale/-ame/-alo':
@@ -132,8 +129,6 @@ describe('integridad del diccionario', () => {
 })
 
 describe('imperativo -ir con enclítico', () => {
-  // La raíz suelta es homógrafa del pretérito y está excluida a propósito,
-  // pero con el clítico pegado la ambigüedad desaparece.
   const voseo = [
     'escribime',
     'abrime',
@@ -152,8 +147,7 @@ describe('imperativo -ir con enclítico', () => {
     })
   }
 
-  // El plural en -imos termina en "mos", que no es un clítico. Si alguien
-  // agrega "mos" a CLITICOS, estos tests son los que se rompen.
+  // Se rompen si alguien agrega "mos" a CLITICOS.
   const neutro = [
     'decimos',
     'salimos',

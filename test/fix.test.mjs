@@ -1,10 +1,4 @@
-/**
- * Tests de `--fix`.
- *
- * La regla que sostiene este módulo: corregir de más es peor que no corregir.
- * Un reemplazo mecánico sobre un enclítico produce español mal escrito
- * («hácelo» en vez de «hazlo»), así que esos hallazgos deben quedar intactos.
- */
+/** Tests de `--fix`. Los enclíticos deben quedar intactos. */
 
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'

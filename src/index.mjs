@@ -1,7 +1,4 @@
-/**
- * API pública, para usar el detector desde otra herramienta sin pasar por el
- * CLI (un editor, un bot de review, otro linter).
- */
+/** API pública. */
 
 export { detectInText, detectInLines, ESCAPE_HATCH } from './detect.mjs'
 export { fixContent, fixFiles, matchCase } from './fix.mjs'

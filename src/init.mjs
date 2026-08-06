@@ -1,9 +1,6 @@
 /**
- * `voseo-check init` — deja el repo integrado en una sola corrida.
- *
- * Es idempotente y no pisa nada: si un archivo ya existe lo informa y sigue.
- * La idea es que integrar esto en un repo nuevo cueste un comando, no una
- * página de documentación que nadie lee entera.
+ * `voseo-check init`: escribe el workflow de CI y el hook de pre-commit.
+ * Idempotente — informa y salta lo que ya existe.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
@@ -65,8 +62,7 @@ export function runInit() {
 
   writeIfMissing(WORKFLOW_PATH, WORKFLOW, done, skipped)
 
-  // El hook se agrega al pre-commit existente en vez de reemplazarlo: casi
-  // todos los repos ya tienen algo ahí.
+  // El hook se agrega al pre-commit existente, no lo reemplaza.
   const hookFull = resolve(process.cwd(), HOOK_PATH)
 
   if (existsSync(hookFull)) {

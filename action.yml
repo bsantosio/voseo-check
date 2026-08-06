@@ -19,8 +19,6 @@ inputs:
 runs:
   using: composite
   steps:
-    # El CLI corre desde el checkout de la propia action, no desde npm: así el
-    # job no depende del registry ni de una instalación previa.
     - name: Detectar voseo
       shell: bash
       env:

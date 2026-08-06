@@ -1,10 +1,4 @@
-/**
- * Tests de la configuración.
- *
- * Lo que importa aquí es que un config roto FALLE con un mensaje claro en vez
- * de ignorarse en silencio: un linter que se desactiva solo por un JSON mal
- * escrito es peor que no tenerlo.
- */
+/** Tests de la carga y validación de la configuración. */
 
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'

@@ -1,20 +1,8 @@
 /**
- * Configuración del repo consumidor. Toda opcional.
+ * Configuración del repo, toda opcional.
  *
- * Se busca en dos lugares, en orden:
+ * Se lee de `package.json` → clave `voseo`; si no está, de `voseo.config.json`.
  *
- *   1. `package.json` → clave `voseo`      (lo normal en un repo de Node)
- *   2. `voseo.config.json`                  (repos sin package.json: docs, Go, Python)
- *
- * No hay un dotfile propio a propósito. Una herramienta de este tamaño no
- * justifica sumar otro archivo a la raíz, así que las exclusiones viven en la
- * clave `ignore` junto al resto de la configuración.
- *
- * Es JSON y no un módulo, también a propósito: un `.mjs` obligaría a resolver
- * imports y abriría la puerta a ejecutar código arbitrario del repo dentro del
- * linter.
- *
- * Forma:
  *   {
  *     "ignore": ["docs/legacy/**", "CHANGELOG.md"],
  *     "terms":  { "cachái": "entiendes" },
@@ -35,7 +23,7 @@ export const PACKAGE_KEY = 'voseo'
  * @property {Map<string, string>} extraTerms
  * @property {Set<string>} allow
  * @property {boolean | null} strict
- * @property {string | null} source de dónde salió la configuración
+ * @property {string | null} source archivo del que se leyó, o null
  */
 
 /** @returns {VoseoConfig} */
@@ -46,7 +34,7 @@ function empty() {
 /**
  * @param {string} path
  * @param {string} label
- * @returns {any} JSON arbitrario: la validación de forma la hace normalize()
+ * @returns {any}
  */
 function readJson(path, label) {
   try {
@@ -79,7 +67,8 @@ export function loadConfig(cwd = process.cwd()) {
 }
 
 /**
- * @param {any} raw valor sin validar, recién salido del JSON
+ * Valida la forma y normaliza a VoseoConfig.
+ * @param {any} raw
  * @param {string} source
  * @returns {VoseoConfig}
  */

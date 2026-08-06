@@ -1,10 +1,7 @@
 #!/usr/bin/env node
 /**
- * CLI de voseo-check.
- *
- * El caso de uso principal es SIN argumentos: `npx voseo-check` mira el
- * entorno y elige el modo correcto. Los flags están para forzar algo distinto,
- * no para el uso diario.
+ * CLI. Sin argumentos el modo se deduce del entorno (ver `detectMode`);
+ * los flags lo fuerzan.
  */
 
 import process from 'node:process'

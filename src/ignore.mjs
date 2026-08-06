@@ -1,13 +1,6 @@
 /**
- * Matcher de patrones de exclusión — subset de la sintaxis de .gitignore.
- *
- * Los patrones vienen de la clave `ignore` de la configuración, no de un
- * archivo propio: una herramienta de este tamaño no justifica sumar otro
- * dotfile a la raíz del repo.
- *
- * Se implementa a mano en vez de usar `git check-ignore` porque ese comando
- * resuelve contra .gitignore reales y no acepta reglas arbitrarias para paths
- * ya versionados, que es justo el caso de uso aquí.
+ * Matcher para la clave `ignore` de la configuración: subset de la sintaxis
+ * de .gitignore.
  *
  * Soportado:
  *   docs/legacy/                  directorio completo
