@@ -1,23 +1,17 @@
 # voseo-check
 
-Detecta voseo rioplatense en las líneas que agregas. Sin configuración, sin dependencias.
+Detecta voseo rioplatense en las líneas que agregas. Sin configuración, sin dependencias, sin archivos nuevos en la raíz.
 
 ```
 ⚠️ 2 posible(s) voseo(s) argentino(s):
 
-  docs/guia.md:12  «tenés» → tienes
-    Si tenés dudas, abrí un issue.
-  docs/guia.md:12  «abrí» → abre
-    Si tenés dudas, abrí un issue.
+  docs/guia.md:1  «tenés» → tienes
+    Si tenés dudas, hacelo igual.
+  docs/guia.md:1  «hacelo» → tuteo de «haz» + «lo»
+    Si tenés dudas, hacelo igual.
+
+  1 de 2 se corrigen con --fix.
 ```
-
-## Instalación
-
-```bash
-npx voseo-check init
-```
-
-Deja el workflow de CI, el hook de pre-commit y un `.voseoignore` de ejemplo. Es idempotente: no pisa lo que ya exista.
 
 ## Uso
 
@@ -25,18 +19,50 @@ Deja el workflow de CI, el hook de pre-commit y un `.voseoignore` de ejemplo. Es
 npx voseo-check
 ```
 
-Sin argumentos elige el modo solo, en este orden:
+Sin argumentos elige el modo solo:
 
 | Contexto | Qué revisa |
 |---|---|
 | CI de GitHub sobre un PR | el diff contra la base del PR |
 | Hay algo en el índice | lo que está staged (pre-commit) |
 | Rama con base detectable | el diff contra `origin/HEAD`, `develop`, `main` o `master` |
-| Nada de lo anterior | el repositorio completo |
+| Nada de lo anterior | todos los archivos |
 
-**Solo mira líneas añadidas.** Un repo con voseo previo arrancaría en rojo y nadie volvería a mirarlo; revisando lo que entra, el problema se drena commit a commit.
+**Por defecto solo mira líneas añadidas.** Un repo con voseo previo arrancaría en rojo y nadie volvería a mirarlo; revisando lo que entra, el problema se drena commit a commit.
 
-### En CI
+### Acotar a una ruta
+
+```bash
+npx voseo-check docs/              # solo docs/, modo autodetectado
+npx voseo-check docs/ src/ --all   # todo el contenido de esas rutas
+npx voseo-check README.md          # un archivo suelto
+```
+
+Funciona **sin git**: sobre una carpeta cualquiera recorre el filesystem.
+
+### Auditar todo
+
+```bash
+npx voseo-check --all
+```
+
+### Corregir
+
+```bash
+npx voseo-check --fix
+```
+
+Reescribe los términos con reemplazo directo (`tenés` → `tienes`) conservando mayúsculas. **No toca los enclíticos**: `hacelo` es `hazlo`, no `hácelo`, y esa corrección depende del irregular. Los cuenta aparte y los deja para vos.
+
+## Integración
+
+```bash
+npx voseo-check init
+```
+
+Deja el workflow de CI y el hook de pre-commit. Es idempotente y agrega la línea a un `.husky/pre-commit` existente sin pisarlo.
+
+### En CI, a mano
 
 ```yaml
 - uses: actions/checkout@v4
@@ -44,13 +70,12 @@ Sin argumentos elige el modo solo, en este orden:
 - uses: bsantosio/voseo-check@v1
 ```
 
-`fetch-depth: 0` hace falta para que exista la rama base con la que comparar.
+`fetch-depth: 0` hace falta para que exista la rama base con la que comparar. Para que falle el build en vez de avisar, `with: { strict: "true" }`.
 
-Para que falle el build en vez de avisar:
+Sin la action, equivalente:
 
 ```yaml
-- uses: bsantosio/voseo-check@v1
-  with: { strict: "true" }
+- run: npx --yes voseo-check --github
 ```
 
 ### En el hook
@@ -61,27 +86,22 @@ npx --yes voseo-check --staged --quiet || true
 
 ## Configuración
 
-Todo es opcional.
-
-### `.voseoignore`
-
-Rutas a excluir, con sintaxis tipo `.gitignore`. Los binarios, lockfiles y directorios de build ya se excluyen solos: esto es para decisiones de contenido.
-
-```
-CHANGELOG.md
-docs/legacy/**
-```
-
-### `voseo.config.json`
+Toda opcional. Vive en `package.json`, para no sumar otro archivo a la raíz:
 
 ```json
 {
-  "terms":  { "cachái": "entiendes" },
-  "allow":  ["dale"],
-  "strict": true
+  "voseo": {
+    "ignore": ["docs/legacy/**", "CHANGELOG.md"],
+    "terms":  { "cachái": "entiendes" },
+    "allow":  ["dale"],
+    "strict": true
+  }
 }
 ```
 
+En repos sin `package.json` (docs, Go, Python), lo mismo en `voseo.config.json`.
+
+- **`ignore`** — rutas a excluir, sintaxis tipo `.gitignore` con globstar y negación. Binarios, lockfiles y directorios de build ya se excluyen solos.
 - **`terms`** — términos propios, además del diccionario base.
 - **`allow`** — términos del diccionario base que este repo acepta.
 - **`strict`** — falla en vez de avisar.
@@ -90,6 +110,33 @@ docs/legacy/**
 
 ```md
 Un ejemplo de voseo: "tenés". <!-- voseo-ok -->
+```
+
+## Opciones
+
+```
+--staged            solo el índice
+--base <ref>        diff contra una referencia git
+--all               todos los archivos, no solo el diff
+--fix               corrige lo que tenga reemplazo directo
+--strict            sale con código 1 si hay hallazgos
+--format text|json  formato de salida
+--github            anotaciones de GitHub Actions
+--quiet             silencio si no hay hallazgos
+```
+
+`--format json` sirve para consumirlo desde otra herramienta:
+
+```json
+{
+  "mode": "all",
+  "count": 1,
+  "fixable": 0,
+  "findings": [
+    { "file": "docs/guia.md", "line": 1, "term": "hacelo",
+      "fix": "tuteo de «haz» + «lo»", "kind": "clitic", "snippet": "..." }
+  ]
+}
 ```
 
 ## Qué detecta
@@ -105,15 +152,20 @@ Solo formas **inequívocas**: una forma entra al diccionario únicamente si no c
 | `dale` | imperativo de tuteo válido: *dale el archivo a Juan* |
 | `acá`, `plata`, `auto`, `celular` | léxico compartido con otras variedades, incluida la chilena |
 
-Si algo se te cuela o sobra, `terms` y `allow` en el config están para eso.
+Con enclítico esas mismas raíces **sí** se marcan (`abrime`, `escribime`, `decime`), porque ahí la ambigüedad desaparece: nadie escribe *"yo abrime"*.
+
+Si algo se te cuela o sobra, `terms` y `allow` están para eso.
 
 ## API
 
 ```js
-import { detectInText } from 'voseo-check'
+import { detectInText, fixContent } from 'voseo-check'
 
 detectInText('tenés que verlo')
-// → [{ term: 'tenés', fix: 'tienes' }]
+// → [{ term: 'tenés', fix: 'tienes', kind: 'term' }]
+
+fixContent('tenés que verlo').content
+// → 'tienes que verlo'
 ```
 
 ## Licencia

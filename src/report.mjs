@@ -35,11 +35,42 @@ export function report(findings, { strict, github, quiet, mode }) {
     }
   }
 
+  const fixable = findings.filter((finding) => finding.kind === 'term').length
+
+  if (fixable > 0) {
+    console.log(`\n  ${fixable} de ${findings.length} se corrigen con --fix.`)
+  }
+
   console.log(
     '\n  Variedad objetivo: español neutro, tuteo.' +
-      '\n  Falso positivo? Agrégalo a "allow" en voseo.config.json,' +
+      '\n  Falso positivo? Agrégalo a "allow" en la configuración,' +
       '\n  o escribe voseo-ok al final de la línea para saltarla.\n',
   )
 
   return strict ? 1 : 0
+}
+
+/**
+ * Salida legible por máquina, para consumir desde otra herramienta.
+ * @param {import('./detect.mjs').Finding[]} findings
+ * @param {{ strict: boolean, selection: object }} options
+ * @returns {number} exit code
+ */
+export function reportJson(findings, { strict, selection }) {
+  console.log(
+    JSON.stringify(
+      {
+        mode: selection.mode,
+        base: selection.base ?? null,
+        paths: selection.paths ?? [],
+        count: findings.length,
+        fixable: findings.filter((finding) => finding.kind === 'term').length,
+        findings,
+      },
+      null,
+      2,
+    ),
+  )
+
+  return strict && findings.length > 0 ? 1 : 0
 }

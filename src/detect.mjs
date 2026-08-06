@@ -19,9 +19,16 @@ import {
 export const ESCAPE_HATCH = 'voseo-ok'
 
 /**
- * @typedef {{ term: string, fix: string }} Hit
+ * `kind` decide qué puede corregirse solo:
+ *
+ *   'term'   — reemplazo directo palabra por palabra (tenés → tienes) voseo-ok
+ *   'clitic' — imperativo + enclítico, NO automatizable: la corrección depende
+ *              del irregular ("hacelo" es "hazlo", no "hácelo") y la tilde voseo-ok
+ *              que el neutro agrega. `--fix` los deja intactos.
+ *
+ * @typedef {{ term: string, fix: string, kind: 'term' | 'clitic' }} Hit
  * @typedef {{ file: string, line: number, text: string }} SourceLine
- * @typedef {{ file: string, line: number, term: string, fix: string, snippet: string }} Finding
+ * @typedef {{ file: string, line: number, term: string, fix: string, kind: string, snippet: string }} Finding
  */
 
 /**
@@ -43,21 +50,21 @@ export function detectInText(text, options = {}) {
     // "SOS" en mayúscula es un acrónimo legítimo, no voseo.
     if (CASE_SENSITIVE_TERMS.has(lower) && term !== lower) continue
 
-    hits.push({ term, fix: FIX_BY_TERM.get(lower) })
+    hits.push({ term, fix: FIX_BY_TERM.get(lower), kind: 'term' })
   }
 
   for (const match of text.matchAll(VOSEO_CLITICO_PATTERN)) {
     const [term, stem, clitico] = match
     const fix = resolveCliticoFix(stem.toLowerCase(), clitico.toLowerCase())
 
-    if (fix) hits.push({ term, fix })
+    if (fix) hits.push({ term, fix, kind: 'clitic' })
   }
 
   // Términos que sumó el repo consumidor por configuración.
   if (extraTerms?.size) {
     for (const [term, fix] of extraTerms) {
       const pattern = new RegExp(`(?<![\\p{L}\\p{M}])${escapeRegex(term)}(?![\\p{L}\\p{M}])`, 'giu')
-      for (const match of text.matchAll(pattern)) hits.push({ term: match[0], fix })
+      for (const match of text.matchAll(pattern)) hits.push({ term: match[0], fix, kind: 'term' })
     }
   }
 
@@ -75,8 +82,8 @@ export function detectInLines(lines, options = {}) {
   for (const { file, line, text } of lines) {
     const snippet = text.trim()
 
-    for (const { term, fix } of detectInText(text, options)) {
-      findings.push({ file, line, term, fix, snippet })
+    for (const { term, fix, kind } of detectInText(text, options)) {
+      findings.push({ file, line, term, fix, kind, snippet })
     }
   }
 

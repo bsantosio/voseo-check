@@ -8,7 +8,8 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative, sep } from 'node:path'
 
 /**
  * Rutas que nunca contienen prosa propia. Van acá y no en `.voseoignore`
@@ -45,12 +46,20 @@ function git(args) {
 }
 
 /**
+ * Igual que `git`, pero para sondeos: devuelve null en vez de lanzar y silencia
+ * stderr, porque estas llamadas se hacen justamente para averiguar si algo
+ * existe. Sin esto, correr fuera de un repo escupe "fatal: not a git
+ * repository" aunque el comando siga andando por el camino del filesystem.
  * @param {string[]} args
  * @returns {string | null}
  */
 function tryGit(args) {
   try {
-    return git(args)
+    return execFileSync('git', args, {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
   } catch {
     return null
   }
@@ -128,7 +137,7 @@ function readDiff({ mode, base }) {
  * @param {(path: string) => boolean} isIgnoredByConfig
  * @returns {{ file: string, line: number, text: string }[]}
  */
-export function collectAddedLines(diff, isIgnoredByConfig) {
+export function collectAddedLines(diff, isIgnoredByConfig, paths = []) {
   const added = []
   let file = ''
   let lineNumber = 0
@@ -146,9 +155,9 @@ export function collectAddedLines(diff, isIgnoredByConfig) {
       continue
     }
 
-    // "+++" ya se consumió arriba, así que acá un "+" es siempre contenido.
+    // "+++" ya se consumió arriba, así que aquí un "+" es siempre contenido.
     if (raw.startsWith('+')) {
-      if (file && !isExcluded(file, isIgnoredByConfig)) {
+      if (file && !isExcluded(file, isIgnoredByConfig) && matchesPaths(file, paths)) {
         added.push({ file, line: lineNumber, text: raw.slice(1) })
       }
       lineNumber += 1
@@ -159,18 +168,94 @@ export function collectAddedLines(diff, isIgnoredByConfig) {
 }
 
 /**
- * Todas las líneas versionadas. Es una auditoría puntual del estado actual, no
- * el modo de trabajo: los hooks y el CI miran el diff para no volver a
- * reportar lo que ya estaba.
+ * ¿El archivo cae dentro de alguno de los paths pedidos?
+ *
+ * Un path puede ser un archivo exacto o un directorio; sin paths, todo pasa.
+ * @param {string} file ruta relativa a la raíz, con separadores POSIX
+ * @param {string[]} paths
+ * @returns {boolean}
+ */
+export function matchesPaths(file, paths) {
+  if (!paths || paths.length === 0) return true
+
+  return paths.some((raw) => {
+    const path = raw.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '')
+    return path === '' || file === path || file.startsWith(`${path}/`)
+  })
+}
+
+/**
+ * Lista los archivos candidatos: por git si el repo lo permite, y si no
+ * recorriendo el filesystem. Lo segundo hace que la herramienta sirva sobre una
+ * carpeta suelta, sin repositorio.
+ * @param {string[]} paths
+ * @returns {string[]}
+ */
+function listFiles(paths) {
+  const tracked = tryGit(['ls-files', '-z'])
+
+  if (tracked !== null) {
+    return tracked.split('\0').filter(Boolean)
+  }
+
+  const roots = paths.length > 0 ? paths : ['.']
+  const found = []
+
+  for (const root of roots) walk(root, found)
+
+  return found
+}
+
+/**
+ * @param {string} dir
+ * @param {string[]} out
+ */
+function walk(dir, out) {
+  let entries
+  try {
+    entries = readdirSync(dir, { withFileTypes: true })
+  } catch {
+    // Un path que apunta a un archivo suelto, no a un directorio.
+    try {
+      if (statSync(dir).isFile()) out.push(toPosix(dir))
+    } catch {
+      /* ruta inexistente: la reporta el CLI, no este recorrido */
+    }
+    return
+  }
+
+  for (const entry of entries) {
+    if (entry.name === '.git') continue
+
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) walk(full, out)
+    else if (entry.isFile()) out.push(toPosix(full))
+  }
+}
+
+/**
+ * @param {string} path
+ * @returns {string}
+ */
+function toPosix(path) {
+  const rel = relative(process.cwd(), path) || path
+  return rel.split(sep).join('/')
+}
+
+/**
+ * Todas las líneas de los archivos candidatos. Es una auditoría puntual del
+ * estado actual, no el modo de trabajo: los hooks y el CI miran el diff para no
+ * volver a reportar lo que ya estaba.
  * @param {(path: string) => boolean} isIgnoredByConfig
+ * @param {string[]} [paths]
  * @returns {{ file: string, line: number, text: string }[]}
  */
-export function collectAllLines(isIgnoredByConfig) {
-  const tracked = git(['ls-files', '-z'])
+export function collectAllLines(isIgnoredByConfig, paths = []) {
   const lines = []
 
-  for (const file of tracked.split('\0')) {
+  for (const file of listFiles(paths)) {
     if (!file || isExcluded(file, isIgnoredByConfig)) continue
+    if (!matchesPaths(file, paths)) continue
 
     let content
     try {
@@ -191,12 +276,14 @@ export function collectAllLines(isIgnoredByConfig) {
 }
 
 /**
- * @param {{ mode: string, base?: string }} options
+ * @param {{ mode: string, base?: string, paths?: string[] }} options
  * @param {(path: string) => boolean} isIgnoredByConfig
  * @returns {{ file: string, line: number, text: string }[]}
  */
 export function collectLines(options, isIgnoredByConfig) {
+  const paths = options.paths ?? []
+
   return options.mode === 'all'
-    ? collectAllLines(isIgnoredByConfig)
-    : collectAddedLines(readDiff(options), isIgnoredByConfig)
+    ? collectAllLines(isIgnoredByConfig, paths)
+    : collectAddedLines(readDiff(options), isIgnoredByConfig, paths)
 }

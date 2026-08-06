@@ -45,5 +45,12 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "voseo": {
+    "ignore": [
+      "src/terms.mjs",
+      "test/**",
+      "README.md"
+    ]
   }
 }

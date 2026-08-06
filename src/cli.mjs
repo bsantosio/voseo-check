@@ -11,31 +11,36 @@ import process from 'node:process'
 
 import { loadConfig } from './config.mjs'
 import { detectInLines } from './detect.mjs'
-import { loadIgnore } from './ignore.mjs'
-import { report } from './report.mjs'
+import { fixFiles } from './fix.mjs'
+import { compileIgnore } from './ignore.mjs'
 import { runInit } from './init.mjs'
+import { report, reportJson } from './report.mjs'
 import { collectLines, detectMode } from './sources.mjs'
 
 const HELP = `
 voseo-check — detecta voseo rioplatense en las líneas que agregas.
 
-  npx voseo-check              revisa lo que corresponda según el contexto
-  npx voseo-check init         instala el hook y el workflow en este repo
+  npx voseo-check                  revisa lo que corresponda según el contexto
+  npx voseo-check docs/            acota la revisión a una ruta
+  npx voseo-check --all            audita el proyecto completo
+  npx voseo-check --fix            corrige lo que tenga reemplazo directo
+  npx voseo-check init             deja el repo integrado
 
 Modos (normalmente no hace falta elegirlos):
-  --staged                     solo lo que está en el índice
-  --base <ref>                 diff contra una referencia git
-  --all                        auditoría del repositorio completo
+  --staged                         solo lo que está en el índice
+  --base <ref>                     diff contra una referencia git
+  --all                            todos los archivos, no solo el diff
 
 Opciones:
-  --strict                     sale con código 1 si hay hallazgos
-  --github                     emite anotaciones de GitHub Actions
-  --quiet                      no imprime nada si no hay hallazgos
-  -h, --help                   esta ayuda
+  --fix                            reescribe los términos corregibles
+  --strict                         sale con código 1 si hay hallazgos
+  --format <text|json>             formato de salida (default: text)
+  --github                         emite anotaciones de GitHub Actions
+  --quiet                          no imprime nada si no hay hallazgos
+  -h, --help                       esta ayuda
 
-Configuración opcional del repo:
-  .voseoignore                 rutas a excluir (sintaxis tipo .gitignore)
-  voseo.config.json            { terms, allow, strict }
+Configuración (opcional), en package.json → "voseo" o en voseo.config.json:
+  { "ignore": ["docs/legacy/**"], "terms": {}, "allow": [], "strict": false }
 
 Escape puntual: escribe voseo-ok al final de la línea.
 `
@@ -49,11 +54,40 @@ function parseArgs(args) {
     process.exit(0)
   }
 
-  const baseIndex = args.indexOf('--base')
-  const base = baseIndex !== -1 ? args[baseIndex + 1] : ''
+  const flags = new Set(['--all', '--staged', '--fix', '--strict', '--github', '--quiet'])
+  const valued = new Set(['--base', '--format'])
 
-  if (baseIndex !== -1 && (!base || base.startsWith('--'))) {
-    console.error('voseo-check: --base necesita una referencia git (ej. --base origin/develop)')
+  const paths = []
+  let base = ''
+  let format = 'text'
+
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+
+    if (valued.has(arg)) {
+      const value = args[i + 1]
+      if (!value || value.startsWith('-')) {
+        console.error(`voseo-check: ${arg} necesita un valor`)
+        process.exit(2)
+      }
+      if (arg === '--base') base = value
+      else format = value
+      i += 1
+      continue
+    }
+
+    if (flags.has(arg)) continue
+
+    if (arg.startsWith('-')) {
+      console.error(`voseo-check: opción desconocida ${arg}`)
+      process.exit(2)
+    }
+
+    paths.push(arg)
+  }
+
+  if (!['text', 'json'].includes(format)) {
+    console.error(`voseo-check: --format acepta "text" o "json", no "${format}"`)
     process.exit(2)
   }
 
@@ -67,6 +101,9 @@ function parseArgs(args) {
 
   return {
     explicit,
+    paths,
+    format,
+    fix: args.includes('--fix'),
     strict: args.includes('--strict'),
     github: args.includes('--github'),
     quiet: args.includes('--quiet'),
@@ -90,20 +127,40 @@ function main() {
     process.exit(2)
   }
 
-  const selection = flags.explicit ?? detectMode()
+  const selection = { ...(flags.explicit ?? detectMode()), paths: flags.paths }
   const strict = flags.strict || config.strict === true
+  const isIgnored = compileIgnore(config.ignore)
 
   let lines
   try {
-    lines = collectLines(selection, loadIgnore())
+    lines = collectLines(selection, isIgnored)
   } catch (error) {
-    console.error(`voseo-check: no se pudo leer el diff (${error.message})`)
+    console.error(`voseo-check: no se pudieron leer los archivos (${error.message})`)
     process.exit(2)
   }
 
   const findings = detectInLines(lines, { extraTerms: config.extraTerms }).filter(
     (finding) => !config.allow.has(finding.term.toLowerCase()),
   )
+
+  if (flags.fix) {
+    const files = [...new Set(findings.map((finding) => finding.file))]
+    const result = fixFiles(files, { extraTerms: config.extraTerms, allow: config.allow })
+
+    console.log(`voseo-check: ${result.applied} corregido(s) en ${result.changed.length} archivo(s).`)
+
+    if (result.skipped > 0) {
+      console.log(
+        `  ${result.skipped} con enclítico quedaron sin tocar: su corrección no es mecánica.`,
+      )
+    }
+
+    process.exit(0)
+  }
+
+  if (flags.format === 'json') {
+    process.exit(reportJson(findings, { strict, selection }))
+  }
 
   if (!flags.quiet && !flags.explicit) {
     console.log(`voseo-check: ${selection.reason}`)

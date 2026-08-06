@@ -1,30 +1,25 @@
 /**
- * Tests del lector de .voseoignore. Corre con `node --test scripts/`.
+ * Tests del matcher de exclusiones. Corre con `npm test`.
  */
 
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
-import { loadIgnore } from '../src/ignore.mjs'
+import { compileIgnore } from '../src/ignore.mjs'
 
 /**
- * Escribe un .voseoignore temporal y devuelve su predicado.
+ * Los patrones llegaban antes de un archivo y ahora de la configuración; el
+ * helper mantiene los casos escritos con una sola cadena multilínea.
  * @param {string} content
  */
 function ignoreFrom(content) {
-  const dir = mkdtempSync(join(tmpdir(), 'voseoignore-'))
-  const path = join(dir, '.voseoignore')
-  writeFileSync(path, content)
-  return loadIgnore(path)
+  return compileIgnore(content.split('\n'))
 }
 
-describe('.voseoignore', () => {
-  it('sin archivo no ignora nada', () => {
-    const ignored = loadIgnore('/ruta/que/no/existe/.voseoignore')
-    assert.equal(ignored('docs/ci.md'), false)
+describe('exclusiones por patrón', () => {
+  it('sin patrones no ignora nada', () => {
+    assert.equal(compileIgnore([])('docs/ci.md'), false)
+    assert.equal(compileIgnore()('docs/ci.md'), false)
   })
 
   it('ignora comentarios y líneas vacías', () => {

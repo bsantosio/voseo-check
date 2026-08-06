@@ -1,5 +1,0 @@
-# El diccionario, sus tests y el README contienen todas las formas por
-# definición: son el objeto de estudio, no prosa del proyecto.
-src/terms.mjs
-test/**
-README.md

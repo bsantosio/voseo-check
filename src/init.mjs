@@ -11,7 +11,6 @@ import { dirname, resolve } from 'node:path'
 
 const WORKFLOW_PATH = '.github/workflows/voseo.yml'
 const HOOK_PATH = '.husky/pre-commit'
-const IGNORE_PATH = '.voseoignore'
 
 const WORKFLOW = `name: Voseo
 
@@ -30,15 +29,6 @@ jobs:
 `
 
 const HOOK_LINE = 'npx --yes voseo-check --staged --quiet || true'
-
-const IGNORE = `# Rutas que voseo-check no debe revisar (sintaxis tipo .gitignore).
-#
-# Los binarios, lockfiles y directorios de build ya se excluyen solos: esto es
-# para decisiones de contenido, como documentación que cita voseo a propósito.
-
-# CHANGELOG.md
-# docs/legacy/**
-`
 
 /**
  * @param {string} path
@@ -72,7 +62,6 @@ export function runInit() {
   const skipped = []
 
   writeIfMissing(WORKFLOW_PATH, WORKFLOW, done, skipped)
-  writeIfMissing(IGNORE_PATH, IGNORE, done, skipped)
 
   // El hook se agrega al pre-commit existente en vez de reemplazarlo: casi
   // todos los repos ya tienen algo ahí.
@@ -98,7 +87,8 @@ export function runInit() {
   for (const path of skipped) console.log(`  ya existe ${path}`)
 
   console.log('\nListo. El check avisa, no bloquea.')
-  console.log('Para que falle el build: --strict, o "strict": true en voseo.config.json')
+  console.log('\nConfiguración opcional, en package.json:')
+  console.log('  "voseo": { "ignore": ["docs/legacy/**"], "strict": true }')
 
   return 0
 }

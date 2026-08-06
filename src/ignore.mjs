@@ -1,22 +1,23 @@
 /**
- * Lector de `.voseoignore` — subset de la sintaxis de .gitignore.
+ * Matcher de patrones de exclusión — subset de la sintaxis de .gitignore.
+ *
+ * Los patrones vienen de la clave `ignore` de la configuración, no de un
+ * archivo propio: una herramienta de este tamaño no justifica sumar otro
+ * dotfile a la raíz del repo.
  *
  * Se implementa a mano en vez de usar `git check-ignore` porque ese comando
- * resuelve contra .gitignore reales y no acepta un archivo de reglas arbitrario
- * para paths ya versionados, que es justo el caso de uso acá.
+ * resuelve contra .gitignore reales y no acepta reglas arbitrarias para paths
+ * ya versionados, que es justo el caso de uso aquí.
  *
  * Soportado:
- *   # comentario                  línea ignorada (también las vacías)
  *   docs/legacy/                  directorio completo
  *   *.generated.ts                glob en cualquier nivel
- *   .agents/skills/ **\/*.md      globstar
+ *   docs/ **\/*.md                globstar
  *   !docs/legacy/ci.md            negación: re-incluye lo que una regla previa excluyó
  *
  * Reglas: gana la ÚLTIMA que matchea, igual que gitignore. Un patrón sin `/`
  * matchea en cualquier nivel; con `/` se ancla a la raíz del repo.
  */
-
-import { readFileSync } from 'node:fs'
 
 /** Caracteres con significado en regex que hay que escapar tal cual. */
 const REGEX_SPECIALS = /[.+^${}()|[\]\\]/g
@@ -65,18 +66,13 @@ function compileRule(line) {
 }
 
 /**
- * @param {string} path ruta del archivo de reglas
+ * @param {string[]} patterns
  * @returns {(file: string) => boolean} predicado: ¿este archivo está ignorado?
  */
-export function loadIgnore(path = '.voseoignore') {
-  let content
-  try {
-    content = readFileSync(path, 'utf8')
-  } catch {
-    return () => false // sin archivo de reglas no se ignora nada
-  }
+export function compileIgnore(patterns = []) {
+  const rules = patterns.map(compileRule).filter(Boolean)
 
-  const rules = content.split('\n').map(compileRule).filter(Boolean)
+  if (rules.length === 0) return () => false
 
   return (file) => {
     let ignored = false
