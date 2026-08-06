@@ -2,7 +2,7 @@
  * `--fix`: reescribe en disco los términos con reemplazo directo.
  *
  * Solo toca hallazgos de `kind: 'term'`. Los enclíticos quedan afuera porque su
- * corrección no es mecánica: "hacelo" es "hazlo" y no "hácelo", y la tilde del
+ * corrección no es mecánica: "hacelo" es "hazlo" y no "hácelo", y la tilde voseo-ok
  * neutro depende del irregular. Reemplazarlos automáticamente produciría
  * español mal escrito, que es peor que el voseo que vino a corregir.
  *
@@ -16,7 +16,7 @@ import { detectInText, ESCAPE_HATCH } from './detect.mjs'
 
 /**
  * Copia el patrón de mayúsculas del original sobre el reemplazo.
- * "Tenés" → "Tienes", "TENÉS" → "TIENES", "tenés" → "tienes".
+ * "Tenés" → "Tienes", "TENÉS" → "TIENES", "tenés" → "tienes". voseo-ok
  * @param {string} original
  * @param {string} replacement
  * @returns {string}
