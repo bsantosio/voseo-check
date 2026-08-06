@@ -135,9 +135,11 @@ function readDiff({ mode, base }) {
 /**
  * @param {string} diff
  * @param {(path: string) => boolean} isIgnoredByConfig
+ * @param {string[]} [paths]
  * @returns {{ file: string, line: number, text: string }[]}
  */
 export function collectAddedLines(diff, isIgnoredByConfig, paths = []) {
+  /** @type {{ file: string, line: number, text: string }[]} */
   const added = []
   let file = ''
   let lineNumber = 0
@@ -191,7 +193,7 @@ export function matchesPaths(file, paths) {
  * @param {string[]} paths
  * @returns {string[]}
  */
-function listFiles(paths) {
+function listFiles(paths = []) {
   const tracked = tryGit(['ls-files', '-z'])
 
   if (tracked !== null) {
@@ -199,6 +201,7 @@ function listFiles(paths) {
   }
 
   const roots = paths.length > 0 ? paths : ['.']
+  /** @type {string[]} */
   const found = []
 
   for (const root of roots) walk(root, found)
@@ -251,6 +254,7 @@ function toPosix(path) {
  * @returns {{ file: string, line: number, text: string }[]}
  */
 export function collectAllLines(isIgnoredByConfig, paths = []) {
+  /** @type {{ file: string, line: number, text: string }[]} */
   const lines = []
 
   for (const file of listFiles(paths)) {

@@ -46,7 +46,7 @@ function empty() {
 /**
  * @param {string} path
  * @param {string} label
- * @returns {object}
+ * @returns {any} JSON arbitrario: la validación de forma la hace normalize()
  */
 function readJson(path, label) {
   try {
@@ -79,7 +79,7 @@ export function loadConfig(cwd = process.cwd()) {
 }
 
 /**
- * @param {object} raw
+ * @param {any} raw valor sin validar, recién salido del JSON
  * @param {string} source
  * @returns {VoseoConfig}
  */

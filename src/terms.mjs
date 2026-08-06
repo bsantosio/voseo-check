@@ -304,7 +304,10 @@ const IMPERATIVO_STEMS = new Map([
     // fijate/acordate ya llevan el clítico incorporado y se detectan como
     // término suelto; no son raíz de nada.
     .filter(({ term }) => /[áéí]$/.test(term))
-    .map(({ term, fix }) => [term.replace(/á$/, 'a').replace(/é$/, 'e').replace(/í$/, 'i'), fix]),
+    .map(({ term, fix }) => /** @type {[string, string]} */ ([
+      term.replace(/á$/, 'a').replace(/é$/, 'e').replace(/í$/, 'i'),
+      fix,
+    ])),
   ...IMPERATIVO_IR_STEMS,
 ])
 

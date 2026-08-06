@@ -18,6 +18,20 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm test
 
+  typecheck:
+    name: Tipos del JSDoc
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run typecheck
+      # Emitir es parte del contrato publicado: si las declaraciones no salen,
+      # los consumidores se quedan sin tipos y no queremos enterarnos al publicar.
+      - run: npm run build:types
+
   dogfood:
     name: El propio repo pasa el check
     runs-on: ubuntu-latest

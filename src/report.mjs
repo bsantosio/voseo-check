@@ -53,7 +53,7 @@ export function report(findings, { strict, github, quiet, mode }) {
 /**
  * Salida legible por máquina, para consumir desde otra herramienta.
  * @param {import('./detect.mjs').Finding[]} findings
- * @param {{ strict: boolean, selection: object }} options
+ * @param {{ strict: boolean, selection: { mode: string, base?: string, paths?: string[] } }} options
  * @returns {number} exit code
  */
 export function reportJson(findings, { strict, selection }) {

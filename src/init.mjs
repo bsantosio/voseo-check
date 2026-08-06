@@ -58,7 +58,9 @@ export function runInit() {
     return 2
   }
 
+  /** @type {string[]} */
   const done = []
+  /** @type {string[]} */
   const skipped = []
 
   writeIfMissing(WORKFLOW_PATH, WORKFLOW, done, skipped)

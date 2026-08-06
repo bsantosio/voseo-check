@@ -70,7 +70,9 @@ function compileRule(line) {
  * @returns {(file: string) => boolean} predicado: ¿este archivo está ignorado?
  */
 export function compileIgnore(patterns = []) {
-  const rules = patterns.map(compileRule).filter(Boolean)
+  const rules = /** @type {{ negated: boolean, regex: RegExp }[]} */ (
+    patterns.map(compileRule).filter(Boolean)
+  )
 
   if (rules.length === 0) return () => false
 

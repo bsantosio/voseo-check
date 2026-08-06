@@ -1,0 +1,24 @@
+{
+  "// nota": "El proyecto es JavaScript. TypeScript se usa solo para verificar los tipos del JSDoc y emitir los .d.mts que consumen los usuarios; no hay build de runtime ni dist versionado, porque la composite action ejecuta src/cli.mjs directamente desde el checkout del repo.",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "outDir": "src",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "es2022",
+    "lib": ["es2022"],
+    "strict": true,
+    // En JS `catch (error) { error.message }` es el patrón normal y no hay
+    // sintaxis para anotar el binding. Es la única regla de strict que se
+    // relaja, y solo dentro de los catch.
+    "useUnknownInCatchVariables": false,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*.mjs"],
+  "exclude": ["src/**/*.d.mts"]
+}

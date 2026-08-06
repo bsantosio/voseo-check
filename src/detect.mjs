@@ -40,6 +40,7 @@ export const ESCAPE_HATCH = 'voseo-ok'
 export function detectInText(text, options = {}) {
   if (text.includes(ESCAPE_HATCH)) return []
 
+  /** @type {Hit[]} */
   const hits = []
   const { extraTerms } = options
 
@@ -50,7 +51,9 @@ export function detectInText(text, options = {}) {
     // "SOS" en mayúscula es un acrónimo legítimo, no voseo.
     if (CASE_SENSITIVE_TERMS.has(lower) && term !== lower) continue
 
-    hits.push({ term, fix: FIX_BY_TERM.get(lower), kind: 'term' })
+    // El término salió de VOSEO_PATTERN, que se construye desde este mismo
+    // mapa, así que la entrada existe; el ?? es para el tipo, no para el flujo.
+    hits.push({ term, fix: FIX_BY_TERM.get(lower) ?? '', kind: 'term' })
   }
 
   for (const match of text.matchAll(VOSEO_CLITICO_PATTERN)) {

@@ -27,8 +27,14 @@
   },
   "main": "src/index.mjs",
   "exports": {
-    ".": "./src/index.mjs",
-    "./terms": "./src/terms.mjs"
+    ".": {
+      "types": "./src/index.d.mts",
+      "default": "./src/index.mjs"
+    },
+    "./terms": {
+      "types": "./src/terms.d.mts",
+      "default": "./src/terms.mjs"
+    }
   },
   "files": [
     "src",
@@ -38,7 +44,10 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "check": "node src/cli.mjs"
+    "typecheck": "tsc --noEmit",
+    "build:types": "tsc",
+    "check": "node src/cli.mjs",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build:types"
   },
   "engines": {
     "node": ">=18"
@@ -52,5 +61,10 @@
       "test/**",
       "README.md"
     ]
-  }
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1",
+    "typescript": "^5.9.3"
+  },
+  "types": "src/index.d.mts"
 }
