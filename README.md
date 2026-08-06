@@ -52,7 +52,14 @@ npx voseo-check --all
 npx voseo-check --fix
 ```
 
-Reescribe los términos con reemplazo directo (`tenés` → `tienes`) conservando mayúsculas. **No toca los enclíticos**: `hacelo` es `hazlo`, no `hácelo`, y esa corrección depende del irregular. Los cuenta aparte y los deja para vos.
+Reescribe los términos con reemplazo directo (`tenés` → `tienes`) conservando mayúsculas, **solo en las líneas que el modo seleccionó**. Con `--all --fix` corrige el archivo entero.
+
+No toca dos categorías, que cuenta aparte y deja para el autor:
+
+- **enclíticos** — `hacelo` es `hazlo`, no `hácelo`: depende del irregular.
+- **léxico** (`che`, `boludo`, `quilombo`) — la sugerencia es una indicación de reescritura, no un reemplazo.
+
+Tampoco reescribe archivos que no sean UTF-8, ni sigue symlinks.
 
 ## Integración
 

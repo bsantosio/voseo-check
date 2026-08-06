@@ -18,7 +18,10 @@
  * Tampoco sirve un patrón genérico /\w+ás\b/: pisa el futuro de tuteo (harás,
  * podrás) y palabras comunes (además, inglés, quizás).
  *
- * @typedef {{ term: string, fix: string, caseSensitive?: boolean }} VoseoTerm
+ * `advice: true` marca los términos cuya sugerencia es una indicación para el
+ * autor, no un reemplazo: `--fix` los reporta pero no los toca.
+ *
+ * @typedef {{ term: string, fix: string, caseSensitive?: boolean, advice?: boolean }} VoseoTerm
  */
 
 /**
@@ -207,16 +210,16 @@ const IMPERATIVO = [
  * @type {VoseoTerm[]}
  */
 const LEXICO = [
-  { term: 'che', fix: 'quitar la muletilla' },
-  { term: 'laburo', fix: 'trabajo' },
-  { term: 'laburar', fix: 'trabajar' },
-  { term: 'pibe', fix: 'chico' },
-  { term: 'piba', fix: 'chica' },
-  { term: 'boludo', fix: 'quitar' },
-  { term: 'boluda', fix: 'quitar' },
-  { term: 'quilombo', fix: 'desorden' },
-  { term: 'copado', fix: 'genial' },
-  { term: 'guita', fix: 'dinero' },
+  { term: 'che', fix: 'quitar la muletilla', advice: true },
+  { term: 'laburo', fix: 'trabajo', advice: true },
+  { term: 'laburar', fix: 'trabajar', advice: true },
+  { term: 'pibe', fix: 'chico', advice: true },
+  { term: 'piba', fix: 'chica', advice: true },
+  { term: 'boludo', fix: 'quitar', advice: true },
+  { term: 'boluda', fix: 'quitar', advice: true },
+  { term: 'quilombo', fix: 'desorden', advice: true },
+  { term: 'copado', fix: 'genial', advice: true },
+  { term: 'guita', fix: 'dinero', advice: true },
 ]
 
 /**
@@ -306,6 +309,11 @@ export const FIX_BY_TERM = new Map(
 /** Términos que solo cuentan como hallazgo en minúscula exacta. */
 export const CASE_SENSITIVE_TERMS = new Set(
   VOSEO_TERMS.filter((entry) => entry.caseSensitive).map((entry) => entry.term),
+)
+
+/** Términos cuya sugerencia es una indicación, no un reemplazo aplicable. */
+export const ADVICE_TERMS = new Set(
+  VOSEO_TERMS.filter((entry) => entry.advice).map((entry) => entry.term.toLowerCase()),
 )
 
 /**

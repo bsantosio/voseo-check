@@ -121,9 +121,11 @@ describe('integridad del diccionario', () => {
     }
   })
 
-  it('ninguna forma listada se detecta a sí misma dos veces', () => {
+  it('toda forma listada se detecta exactamente una vez', () => {
+    // `<= 1` pasaría con la detección apagada: la igualdad es lo que ata este
+    // test al comportamiento real.
     for (const term of FIX_BY_TERM.keys()) {
-      assert.ok(detect(` ${term} `).length <= 1, `«${term}» genera hallazgos duplicados`)
+      assert.equal(detect(` ${term} `).length, 1, `«${term}» no se detecta una sola vez`)
     }
   })
 })

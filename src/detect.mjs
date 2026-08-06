@@ -3,6 +3,7 @@
  */
 
 import {
+  ADVICE_TERMS,
   CASE_SENSITIVE_TERMS,
   FIX_BY_TERM,
   VOSEO_CLITICO_PATTERN,
@@ -14,25 +15,38 @@ import {
 export const ESCAPE_HATCH = 'voseo-ok'
 
 /**
- * `kind` marca qué admite corrección automática:
+ * `kind` marca qué admite corrección automática. Solo `'term'` lo aplica
+ * `--fix`; los otros dos se reportan y se dejan al autor:
  *
- *   'term'   — reemplazo palabra por palabra, lo aplica `--fix`
- *   'clitic' — imperativo + enclítico, `--fix` no lo toca
+ *   'term'   — reemplazo palabra por palabra
+ *   'clitic' — imperativo + enclítico, la forma neutra no se deriva
+ *   'advice' — la sugerencia es una indicación, no un reemplazo
  *
- * @typedef {{ term: string, fix: string, kind: 'term' | 'clitic' }} Hit
+ * @typedef {{ term: string, fix: string, kind: 'term' | 'clitic' | 'advice' }} Hit
  * @typedef {{ file: string, line: number, text: string }} SourceLine
  * @typedef {{ file: string, line: number, term: string, fix: string, kind: string, snippet: string }} Finding
  */
 
 /**
- * Términos voseantes de una línea suelta.
+ * El diccionario está en NFC. Sin normalizar, el mismo texto en NFD (habitual
+ * en macOS) no matchea ninguna forma acentuada.
  * @param {string} text
+ * @returns {string}
+ */
+function normalize(text) {
+  return text.normalize('NFC')
+}
+
+/**
+ * Términos voseantes de una línea suelta.
+ * @param {string} raw
  * @param {{ extraTerms?: Map<string, string> }} [options]
  * @returns {Hit[]}
  */
-export function detectInText(text, options = {}) {
-  if (text.includes(ESCAPE_HATCH)) return []
+export function detectInText(raw, options = {}) {
+  if (raw.includes(ESCAPE_HATCH)) return []
 
+  const text = normalize(raw)
   /** @type {Hit[]} */
   const hits = []
   const { extraTerms } = options
@@ -44,7 +58,8 @@ export function detectInText(text, options = {}) {
     // "SOS" en mayúscula es un acrónimo legítimo, no voseo.
     if (CASE_SENSITIVE_TERMS.has(lower) && term !== lower) continue
 
-    hits.push({ term, fix: FIX_BY_TERM.get(lower) ?? '', kind: 'term' })
+    const kind = ADVICE_TERMS.has(lower) ? 'advice' : 'term'
+    hits.push({ term, fix: FIX_BY_TERM.get(lower) ?? '', kind })
   }
 
   for (const match of text.matchAll(VOSEO_CLITICO_PATTERN)) {

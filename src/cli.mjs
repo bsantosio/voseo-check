@@ -4,6 +4,7 @@
  * los flags lo fuerzan.
  */
 
+import { existsSync } from 'node:fs'
 import process from 'node:process'
 
 import { loadConfig } from './config.mjs'
@@ -12,7 +13,7 @@ import { fixFiles } from './fix.mjs'
 import { compileIgnore } from './ignore.mjs'
 import { runInit } from './init.mjs'
 import { report, reportJson } from './report.mjs'
-import { collectLines, detectMode } from './sources.mjs'
+import { collectLines, detectMode, projectRoot } from './sources.mjs'
 
 const HELP = `
 voseo-check — detecta voseo rioplatense en las líneas que agregas.
@@ -107,6 +108,69 @@ function parseArgs(args) {
   }
 }
 
+/**
+ * Aplica `--fix` y reporta. En modo diff solo se corrigen las líneas que el
+ * modo seleccionó; con `--all`, el archivo entero.
+ *
+ * @param {import('./detect.mjs').Finding[]} findings
+ * @param {{ config: any, selection: any, strict: boolean, format: string }} context
+ * @returns {number} exit code
+ */
+function runFix(findings, { config, selection, strict, format }) {
+  /** @type {Map<string, Set<number>> | string[]} */
+  let targets
+
+  if (selection.mode === 'all') {
+    targets = [...new Set(findings.map((finding) => finding.file))]
+  } else {
+    /** @type {Map<string, Set<number>>} */
+    const byFile = new Map()
+
+    for (const finding of findings) {
+      const lines = byFile.get(finding.file) ?? new Set()
+      lines.add(finding.line)
+      byFile.set(finding.file, lines)
+    }
+
+    targets = byFile
+  }
+
+  const result = fixFiles(targets, {
+    extraTerms: config.extraTerms,
+    allow: config.allow,
+    root: projectRoot(),
+  })
+  const pending = result.skipped
+
+  if (format === 'json') {
+    console.log(
+      JSON.stringify(
+        {
+          applied: result.applied,
+          changed: result.changed,
+          pending,
+          unreadable: result.unreadable,
+        },
+        null,
+        2,
+      ),
+    )
+    return strict && pending > 0 ? 1 : 0
+  }
+
+  console.log(`voseo-check: ${result.applied} corregido(s) en ${result.changed.length} archivo(s).`)
+
+  if (pending > 0) {
+    console.log(`  ${pending} sin corrección automática: los tiene que reescribir el autor.`)
+  }
+
+  for (const file of result.unreadable) {
+    console.log(`  omitido ${file}: no se puede reescribir sin alterar su codificación.`)
+  }
+
+  return strict && pending > 0 ? 1 : 0
+}
+
 function main() {
   const argv = process.argv.slice(2)
 
@@ -118,10 +182,18 @@ function main() {
 
   let config
   try {
-    config = loadConfig()
+    config = loadConfig(projectRoot())
   } catch (error) {
     console.error(`voseo-check: ${error.message}`)
     process.exit(2)
+  }
+
+  // Una ruta mal escrita no debe pasar por "sin hallazgos".
+  for (const path of flags.paths) {
+    if (!existsSync(path)) {
+      console.error(`voseo-check: la ruta «${path}» no existe`)
+      process.exit(2)
+    }
   }
 
   const selection = { ...(flags.explicit ?? detectMode()), paths: flags.paths }
@@ -141,18 +213,7 @@ function main() {
   )
 
   if (flags.fix) {
-    const files = [...new Set(findings.map((finding) => finding.file))]
-    const result = fixFiles(files, { extraTerms: config.extraTerms, allow: config.allow })
-
-    console.log(`voseo-check: ${result.applied} corregido(s) en ${result.changed.length} archivo(s).`)
-
-    if (result.skipped > 0) {
-      console.log(
-        `  ${result.skipped} con enclítico quedaron sin tocar: su corrección no es mecánica.`,
-      )
-    }
-
-    process.exit(0)
+    process.exit(runFix(findings, { config, selection, strict, format: flags.format }))
   }
 
   if (flags.format === 'json') {

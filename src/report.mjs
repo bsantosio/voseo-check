@@ -4,6 +4,31 @@
  */
 
 /**
+ * GitHub Actions interpreta cualquier `::` de stdout como un comando de
+ * workflow, así que el texto del repositorio se neutraliza antes de imprimirlo.
+ * @param {string} value
+ * @returns {string}
+ */
+function neutralize(value) {
+  return value.replace(/::/g, ': :').replace(/[\r\n]+/g, ' ')
+}
+
+/**
+ * Escapa una propiedad de anotación: las comas y los dos puntos delimitan la
+ * lista de propiedades.
+ * @param {string} value
+ * @returns {string}
+ */
+function escapeProperty(value) {
+  return value
+    .replace(/%/g, '%25')
+    .replace(/\r/g, '%0D')
+    .replace(/\n/g, '%0A')
+    .replace(/:/g, '%3A')
+    .replace(/,/g, '%2C')
+}
+
+/**
  * @param {import('./detect.mjs').Finding[]} findings
  * @param {{ strict: boolean, github: boolean, quiet: boolean, mode: string }} options
  * @returns {number} exit code
@@ -22,12 +47,14 @@ export function report(findings, { strict, github, quiet, mode }) {
   console.log(`${icon} ${findings.length} posible(s) voseo(s) argentino(s):\n`)
 
   for (const { file, line, term, fix, snippet } of findings) {
-    console.log(`  ${file}:${line}  «${term}» → ${fix}`)
-    console.log(`    ${snippet.slice(0, 120)}`)
+    console.log(`  ${neutralize(file)}:${line}  «${neutralize(term)}» → ${neutralize(fix)}`)
+    console.log(`    ${neutralize(snippet.slice(0, 120))}`)
 
     if (github) {
+      const title = escapeProperty('Voseo argentino')
       console.log(
-        `::${severity} file=${file},line=${line},title=Voseo argentino::«${term}» → usa «${fix}» (tuteo neutro)`,
+        `::${severity} file=${escapeProperty(file)},line=${line},title=${title}::` +
+          `«${neutralize(term)}» → usa «${neutralize(fix)}» (tuteo neutro)`,
       )
     }
   }
@@ -36,6 +63,8 @@ export function report(findings, { strict, github, quiet, mode }) {
 
   if (fixable > 0) {
     console.log(`\n  ${fixable} de ${findings.length} se corrigen con --fix.`)
+  } else {
+    console.log('\n  Ninguno se corrige solo: requieren reescritura del autor.')
   }
 
   console.log(

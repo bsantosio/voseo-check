@@ -51,11 +51,34 @@ function compileRule(line) {
   const anchored = pattern.includes('/')
   pattern = pattern.replace(/^\//, '')
 
-  const source = globToRegexSource(pattern)
+  const source = collapseWildcards(globToRegexSource(pattern))
   const prefix = anchored ? '^' : '^(?:.*/)?'
   const suffix = isDirectory ? '/.*$' : '(?:/.*)?$'
 
   return { negated, regex: new RegExp(`${prefix}${source}${suffix}`) }
+}
+
+/**
+ * Comodines adyacentes producen backtracking exponencial (`.*a.*a.*a…`), y los
+ * patrones vienen del repositorio escaneado. Colapsarlos preserva el lenguaje
+ * que reconocen y acota el costo.
+ * @param {string} source
+ * @returns {string}
+ */
+function collapseWildcards(source) {
+  let previous
+  let collapsed = source
+
+  do {
+    previous = collapsed
+    collapsed = collapsed
+      .replace(/\(\?:\.\*\/\)\?\(\?:\.\*\/\)\?/g, '(?:.*/)?')
+      .replace(/\.\*\.\*/g, '.*')
+      .replace(/\.\*\(\?:\.\*\/\)\?/g, '.*')
+      .replace(/\(\?:\.\*\/\)\?\.\*/g, '.*')
+  } while (collapsed !== previous)
+
+  return collapsed
 }
 
 /**

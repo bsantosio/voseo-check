@@ -3,8 +3,8 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative, resolve, sep } from 'node:path'
 
 /** Rutas sin prosa propia, excluidas siempre. */
 const EXCLUDED_PATTERNS = [
@@ -34,6 +34,17 @@ export function isExcluded(path, isIgnoredByConfig = () => false) {
  */
 function git(args) {
   return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+}
+
+/**
+ * Raíz del repositorio, o el cwd si no hay git. Todo lo demás se resuelve
+ * contra esto: git devuelve rutas relativas a la raíz, no al cwd, así que
+ * ejecutar desde un subdirectorio rompería la lectura de archivos.
+ * @returns {string}
+ */
+export function projectRoot() {
+  const top = tryGit(['rev-parse', '--show-toplevel'])
+  return top ? top.trim() : process.cwd()
 }
 
 /**
@@ -111,10 +122,18 @@ function findDefaultBase() {
  * @returns {string}
  */
 function readDiff({ mode, base }) {
+  // Los -c fijan el formato del encabezado: sin ellos, core.quotePath escapa en
+  // octal los paths no ASCII y los prefijos configurables cambian el `b/`.
+  const config = [
+    '-c', 'core.quotePath=false',
+    '-c', 'diff.mnemonicPrefix=false',
+    '-c', 'diff.noprefix=false',
+  ]
+  const common = ['--unified=0', '--no-color', '--diff-filter=ACMR', '--src-prefix=a/', '--dst-prefix=b/']
   const args =
     mode === 'staged'
-      ? ['diff', '--cached', '--unified=0', '--no-color', '--diff-filter=ACMR']
-      : ['diff', `${base}...HEAD`, '--unified=0', '--no-color', '--diff-filter=ACMR']
+      ? [...config, 'diff', '--cached', ...common]
+      : [...config, 'diff', `${base}...HEAD`, ...common]
 
   return git(args)
 }
@@ -130,26 +149,51 @@ export function collectAddedLines(diff, isIgnoredByConfig, paths = []) {
   const added = []
   let file = ''
   let lineNumber = 0
+  // Cuántas líneas añadidas quedan por consumir en el hunk actual. Fuera de un
+  // hunk vale 0, y ahí un "+++" es encabezado; dentro, es contenido.
+  let remaining = 0
+  let sawOldHeader = false
 
   for (const raw of diff.split('\n')) {
-    if (raw.startsWith('+++ ')) {
-      const path = raw.slice(4)
-      file = path === '/dev/null' ? '' : path.replace(/^b\//, '')
+    if (remaining === 0) {
+      if (raw.startsWith('diff --git ')) {
+        file = ''
+        sawOldHeader = false
+        continue
+      }
+
+      if (raw.startsWith('--- ')) {
+        sawOldHeader = true
+        continue
+      }
+
+      // Solo es encabezado si viene inmediatamente después del "---".
+      if (sawOldHeader && raw.startsWith('+++ ')) {
+        // Git cierra el path con un TAB cuando contiene espacios.
+        const path = raw.slice(4).replace(/\t$/, '')
+        file = path === '/dev/null' ? '' : path.replace(/^b\//, '')
+        sawOldHeader = false
+        continue
+      }
+
+      sawOldHeader = false
+
+      const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(raw)
+      if (hunk) {
+        lineNumber = Number(hunk[1])
+        remaining = hunk[2] === undefined ? 1 : Number(hunk[2])
+        continue
+      }
+
       continue
     }
 
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw)
-    if (hunk) {
-      lineNumber = Number(hunk[1])
-      continue
-    }
-
-    // El "+++" del encabezado ya se consumió arriba.
     if (raw.startsWith('+')) {
       if (file && !isExcluded(file, isIgnoredByConfig) && matchesPaths(file, paths)) {
         added.push({ file, line: lineNumber, text: raw.slice(1) })
       }
       lineNumber += 1
+      remaining -= 1
     }
   }
 
@@ -167,9 +211,26 @@ export function matchesPaths(file, paths) {
   if (!paths || paths.length === 0) return true
 
   return paths.some((raw) => {
-    const path = raw.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '')
+    const path = normalizePath(raw)
     return path === '' || file === path || file.startsWith(`${path}/`)
   })
+}
+
+/**
+ * Lleva un argumento de ruta a la forma que usan los paths del repo:
+ * separadores POSIX, sin `./` inicial, sin barra final. "." y "./" quedan
+ * en cadena vacía, que abarca todo.
+ * @param {string} raw
+ * @returns {string}
+ */
+export function normalizePath(raw) {
+  const posix = raw.replace(/\\/g, '/')
+  const relativeToCwd = posix.startsWith('/') ? relative(process.cwd(), posix) : posix
+
+  return relativeToCwd
+    .replace(/^\.$/, '')
+    .replace(/^\.\//, '')
+    .replace(/\/$/, '')
 }
 
 /**
@@ -222,6 +283,18 @@ function walk(dir, out) {
 
 /**
  * @param {string} path
+ * @returns {boolean}
+ */
+export function isSymlink(path) {
+  try {
+    return lstatSync(path).isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * @param {string} path
  * @returns {string}
  */
 function toPosix(path) {
@@ -236,16 +309,19 @@ function toPosix(path) {
  * @returns {{ file: string, line: number, text: string }[]}
  */
 export function collectAllLines(isIgnoredByConfig, paths = []) {
+  const root = projectRoot()
   /** @type {{ file: string, line: number, text: string }[]} */
   const lines = []
 
   for (const file of listFiles(paths)) {
     if (!file || isExcluded(file, isIgnoredByConfig)) continue
     if (!matchesPaths(file, paths)) continue
+    // Un symlink puede apuntar fuera del proyecto: se lista, no se sigue.
+    if (isSymlink(resolve(root, file))) continue
 
     let content
     try {
-      content = readFileSync(file, 'utf8')
+      content = readFileSync(resolve(root, file), 'utf8')
     } catch {
       continue // binario, symlink roto o archivo ausente en el working tree
     }
