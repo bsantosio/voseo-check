@@ -1,0 +1,49 @@
+{
+  "name": "voseo-check",
+  "version": "1.0.0",
+  "description": "Detecta voseo rioplatense en las líneas que agregas. Sin configuración, sin dependencias.",
+  "keywords": [
+    "voseo",
+    "linter",
+    "spanish",
+    "español",
+    "i18n",
+    "style-guide",
+    "tuteo"
+  ],
+  "license": "MIT",
+  "author": "bsantosio",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bsantosio/voseo-check.git"
+  },
+  "bugs": {
+    "url": "https://github.com/bsantosio/voseo-check/issues"
+  },
+  "homepage": "https://github.com/bsantosio/voseo-check#readme",
+  "type": "module",
+  "bin": {
+    "voseo-check": "src/cli.mjs"
+  },
+  "main": "src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./terms": "./src/terms.mjs"
+  },
+  "files": [
+    "src",
+    "action.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node src/cli.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

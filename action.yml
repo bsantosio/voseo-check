@@ -1,0 +1,33 @@
+name: voseo-check
+description: Detecta voseo rioplatense en las líneas añadidas de un pull request.
+author: bsantosio
+
+branding:
+  icon: type
+  color: blue
+
+inputs:
+  strict:
+    description: Falla el job si hay hallazgos. Por defecto solo avisa.
+    required: false
+    default: "false"
+  base:
+    description: Referencia git contra la que comparar. Por defecto, la base del PR.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # El CLI corre desde el checkout de la propia action, no desde npm: así el
+    # job no depende del registry ni de una instalación previa.
+    - name: Detectar voseo
+      shell: bash
+      env:
+        VOSEO_STRICT: ${{ inputs.strict }}
+        VOSEO_BASE: ${{ inputs.base }}
+      run: |
+        args=(--github)
+        [ "$VOSEO_STRICT" = "true" ] && args+=(--strict)
+        [ -n "$VOSEO_BASE" ] && args+=(--base "$VOSEO_BASE")
+        node "${{ github.action_path }}/src/cli.mjs" "${args[@]}"
