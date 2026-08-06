@@ -67,7 +67,37 @@ Tampoco reescribe archivos que no sean UTF-8, ni sigue symlinks.
 npx voseo-check init
 ```
 
-Deja el workflow de CI y el hook de pre-commit. Es idempotente y agrega la línea a un `.husky/pre-commit` existente sin pisarlo.
+Pregunta qué instalar:
+
+```
+Revisar antes de cada commit (pre-commit)? [S/n]
+Revisar antes de cada push (pre-push)? [s/N]
+Agregar el workflow de CI para los pull requests? [S/n]
+
+Qué abarca la revisión?
+  1) solo lo que cambia (recomendado)
+  2) todo el proyecto
+> 1
+
+Debe fallar el build cuando encuentra voseo? [s/N]
+```
+
+Es idempotente: no pisa lo que ya exista, y agrega su línea a un hook existente sin reemplazarlo.
+
+Sin terminal —CI, scripts— no pregunta: aplica los defaults, o las banderas.
+
+```bash
+npx voseo-check init --pre-push --scope all --strict --yes
+```
+
+| Bandera | Default |
+|---|---|
+| `--pre-commit` / `--no-pre-commit` | instalado |
+| `--pre-push` / `--no-pre-push` | no instalado |
+| `--ci` / `--no-ci` | instalado |
+| `--scope diff\|all` | `diff` |
+| `--strict` | avisa, no bloquea |
+| `--yes` | pregunta si hay terminal |
 
 ### En CI, a mano
 
