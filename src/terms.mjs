@@ -255,6 +255,42 @@ const CLITICO_DENYLIST = new Set([
   'tomates',
   'generales', // plural de "general", no "generá" + "les"
   'generala',
+  'salinos', // adjetivo de sal, no "salí" + "nos"
+  'abriles', // plural de abril, no "abrí" + "les"
+])
+
+/**
+ * Raíces de imperativos -ir, SOLO para la forma con enclítico.
+ *
+ * El imperativo suelto está excluido del diccionario por homografía con el
+ * pretérito: "yo abrí el archivo" es correcto. Pero esa ambigüedad desaparece
+ * al pegarle el clítico, porque nadie escribe "yo abrime": el neutro usa
+ * "ábreme". Por eso estas raíces viven acá y no en IMPERATIVO — entran al
+ * patrón de clíticos sin habilitar la forma suelta.
+ *
+ * El plural en -imos no colisiona: "decimos", "salimos" y "vivimos" terminan
+ * en "mos", que no es ninguno de los CLITICOS.
+ *
+ * @type {Map<string, string>}
+ */
+const IMPERATIVO_IR_STEMS = new Map([
+  ['abri', 'abre'],
+  ['escribi', 'escribe'],
+  ['segui', 'sigue'],
+  ['deci', 'di'],
+  ['vivi', 'vive'],
+  ['subi', 'sube'],
+  ['sali', 'sal'],
+  ['elegi', 'elige'],
+  ['pedi', 'pide'],
+  ['senti', 'siente'],
+  ['veni', 'ven'],
+  ['permiti', 'permite'],
+  ['consegui', 'consigue'],
+  ['recibi', 'recibe'],
+  ['decidi', 'decide'],
+  ['repeti', 'repite'],
+  ['defini', 'define'],
 ])
 
 /**
@@ -263,13 +299,14 @@ const CLITICO_DENYLIST = new Set([
  * forma sin tilde no existe en español neutro, que escribe "míralo".
  * @type {Map<string, string>}
  */
-const IMPERATIVO_STEMS = new Map(
-  IMPERATIVO
+const IMPERATIVO_STEMS = new Map([
+  ...IMPERATIVO
     // fijate/acordate ya llevan el clítico incorporado y se detectan como
     // término suelto; no son raíz de nada.
     .filter(({ term }) => /[áéí]$/.test(term))
     .map(({ term, fix }) => [term.replace(/á$/, 'a').replace(/é$/, 'e').replace(/í$/, 'i'), fix]),
-)
+  ...IMPERATIVO_IR_STEMS,
+])
 
 /** @type {VoseoTerm[]} */
 export const VOSEO_TERMS = [...PRESENTE, ...IMPERATIVO, ...LEXICO]

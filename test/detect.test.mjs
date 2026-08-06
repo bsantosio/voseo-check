@@ -1,10 +1,9 @@
 /**
- * Tests del detector de voseo. Corre con `node --test scripts/`.
+ * Tests del detector de voseo. Corre con `npm test`.
  *
  * El caso que importa es el NEGATIVO: un linter con falsos positivos se
- * desactiva a la semana. Cada vez que se agregue un término a
- * `voseo-terms.mjs`, agregar acá la palabra del español neutro con la que
- * podría colisionar.
+ * desactiva a la semana. Cada vez que se agregue un término a `src/terms.mjs`,
+ * agregar aquí la palabra del español neutro con la que podría colisionar.
  */
 
 import assert from 'node:assert/strict'
@@ -129,5 +128,61 @@ describe('integridad del diccionario', () => {
     for (const term of FIX_BY_TERM.keys()) {
       assert.ok(detect(` ${term} `).length <= 1, `«${term}» genera hallazgos duplicados`)
     }
+  })
+})
+
+describe('imperativo -ir con enclítico', () => {
+  // La raíz suelta es homógrafa del pretérito y está excluida a propósito,
+  // pero con el clítico pegado la ambigüedad desaparece.
+  const voseo = [
+    'escribime',
+    'abrime',
+    'decime',
+    'seguime',
+    'pedile',
+    'conseguilo',
+    'definila',
+    'decinos',
+    'subilo',
+  ]
+
+  for (const term of voseo) {
+    it(`detecta «${term}»`, () => {
+      assert.deepEqual(detect(term), [term])
+    })
+  }
+
+  // El plural en -imos termina en "mos", que no es un clítico. Si alguien
+  // agrega "mos" a CLITICOS, estos tests son los que se rompen.
+  const neutro = [
+    'decimos',
+    'salimos',
+    'vivimos',
+    'subimos',
+    'pedimos',
+    'elegimos',
+    'sentimos',
+    'repetimos',
+    'definimos',
+    'recibimos',
+    'permitimos',
+    'conseguimos',
+    'abrimos',
+  ]
+
+  for (const term of neutro) {
+    it(`no marca «${term}» (1ª persona del plural)`, () => {
+      assert.deepEqual(detect(term), [])
+    })
+  }
+
+  it('no marca «salinos» ni «abriles»', () => {
+    assert.deepEqual(detect('depósitos salinos'), [])
+    assert.deepEqual(detect('los abriles'), [])
+  })
+
+  it('sigue sin marcar el pretérito suelto', () => {
+    assert.deepEqual(detect('yo abrí el archivo'), [])
+    assert.deepEqual(detect('yo escribí ayer'), [])
   })
 })
