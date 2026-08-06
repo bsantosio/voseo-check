@@ -116,6 +116,33 @@ function findDefaultBase() {
 }
 
 /**
+ * Vuelve a indexar los archivos indicados. En un pre-commit, sin esto el
+ * commit se llevaría el contenido anterior a la corrección.
+ * @param {string[]} files rutas relativas a la raíz
+ * @returns {boolean} si la operación tuvo éxito
+ */
+export function restage(files) {
+  if (files.length === 0) return true
+  return tryGit(['add', '--', ...files]) !== null
+}
+
+/**
+ * Error con una explicación accionable cuando la base no se puede resolver.
+ * Es el caso de un checkout superficial sin `fetch-depth: 0`.
+ */
+export class BaseNotReachableError extends Error {
+  /** @param {string} base */
+  constructor(base) {
+    super(
+      `no se encontró la referencia «${base}».\n` +
+        '  En GitHub Actions, agrega fetch-depth: 0 al paso de checkout.\n' +
+        `  En local, trae la rama con: git fetch origin ${base.replace(/^origin\//, '')}`,
+    )
+    this.name = 'BaseNotReachableError'
+  }
+}
+
+/**
  * Diff del modo pedido. `--unified=0` evita que las líneas de contexto se
  * cuenten como añadidas.
  * @param {{ mode: string, base?: string }} options
@@ -130,6 +157,16 @@ function readDiff({ mode, base }) {
     '-c', 'diff.noprefix=false',
   ]
   const common = ['--unified=0', '--no-color', '--diff-filter=ACMR', '--src-prefix=a/', '--dst-prefix=b/']
+
+  if (mode !== 'staged' && base) {
+    if (!tryGit(['rev-parse', '--verify', '--quiet', `${base}^{commit}`])) {
+      throw new BaseNotReachableError(base)
+    }
+    if (!tryGit(['merge-base', base, 'HEAD'])) {
+      throw new BaseNotReachableError(base)
+    }
+  }
+
   const args =
     mode === 'staged'
       ? [...config, 'diff', '--cached', ...common]
@@ -239,10 +276,12 @@ export function normalizePath(raw) {
  * @returns {string[]}
  */
 function listFiles(paths = []) {
-  const tracked = tryGit(['ls-files', '-z'])
+  // `--others --exclude-standard` suma lo que todavía no está versionado sin
+  // desobedecer .gitignore, para que un archivo nuevo no pase inadvertido.
+  const tracked = tryGit(['ls-files', '-z', '--cached', '--others', '--exclude-standard'])
 
   if (tracked !== null) {
-    return tracked.split('\0').filter(Boolean)
+    return [...new Set(tracked.split('\0').filter(Boolean))]
   }
 
   const roots = paths.length > 0 ? paths : ['.']

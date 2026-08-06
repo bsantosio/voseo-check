@@ -13,7 +13,7 @@ import { fixFiles } from './fix.mjs'
 import { compileIgnore } from './ignore.mjs'
 import { runInit } from './init.mjs'
 import { report, reportJson } from './report.mjs'
-import { collectLines, detectMode, projectRoot } from './sources.mjs'
+import { collectLines, detectMode, projectRoot, restage } from './sources.mjs'
 
 const HELP = `
 voseo-check — detecta voseo rioplatense en las líneas que agregas.
@@ -142,6 +142,10 @@ function runFix(findings, { config, selection, strict, format }) {
   })
   const pending = result.skipped
 
+  if (selection.mode === 'staged' && result.changed.length > 0 && format === 'json') {
+    restage(result.changed)
+  }
+
   if (format === 'json') {
     console.log(
       JSON.stringify(
@@ -159,6 +163,12 @@ function runFix(findings, { config, selection, strict, format }) {
   }
 
   console.log(`voseo-check: ${result.applied} corregido(s) en ${result.changed.length} archivo(s).`)
+
+  // En modo staged el índice quedaría con el contenido viejo y el commit se
+  // llevaría lo que se acaba de corregir.
+  if (selection.mode === 'staged' && result.changed.length > 0) {
+    console.log(restage(result.changed) ? '  reindexados.' : '  no se pudieron reindexar.')
+  }
 
   if (pending > 0) {
     console.log(`  ${pending} sin corrección automática: los tiene que reescribir el autor.`)
@@ -204,7 +214,11 @@ function main() {
   try {
     lines = collectLines(selection, isIgnored)
   } catch (error) {
-    console.error(`voseo-check: no se pudieron leer los archivos (${error.message})`)
+    const detail =
+      error.name === 'BaseNotReachableError'
+        ? error.message
+        : `no se pudieron leer los archivos (${error.message})`
+    console.error(`voseo-check: ${detail}`)
     process.exit(2)
   }
 

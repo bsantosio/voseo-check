@@ -6,6 +6,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
+import { projectRoot } from './sources.mjs'
+
 const WORKFLOW_PATH = '.github/workflows/voseo.yml'
 const HOOK_PATH = '.husky/pre-commit'
 
@@ -28,13 +30,14 @@ jobs:
 const HOOK_LINE = 'npx --yes voseo-check --staged --quiet || true'
 
 /**
+ * @param {string} root
  * @param {string} path
  * @param {string} content
  * @param {string[]} done
  * @param {string[]} skipped
  */
-function writeIfMissing(path, content, done, skipped) {
-  const full = resolve(process.cwd(), path)
+function writeIfMissing(root, path, content, done, skipped) {
+  const full = resolve(root, path)
 
   if (existsSync(full)) {
     skipped.push(path)
@@ -47,10 +50,22 @@ function writeIfMissing(path, content, done, skipped) {
 }
 
 /**
+ * Husky redirige los hooks con core.hooksPath y deja su runtime en .husky/_.
+ * Sin eso, un archivo en .husky/pre-commit no lo ejecuta nadie.
+ * @param {string} root
+ * @returns {boolean}
+ */
+function isHuskyInstalled(root) {
+  return existsSync(resolve(root, '.husky/_'))
+}
+
+/**
  * @returns {number} exit code
  */
 export function runInit() {
-  if (!existsSync(resolve(process.cwd(), '.git'))) {
+  const root = projectRoot()
+
+  if (!existsSync(resolve(root, '.git'))) {
     console.error('voseo-check init: esto no parece un repositorio git.')
     return 2
   }
@@ -60,10 +75,10 @@ export function runInit() {
   /** @type {string[]} */
   const skipped = []
 
-  writeIfMissing(WORKFLOW_PATH, WORKFLOW, done, skipped)
+  writeIfMissing(root, WORKFLOW_PATH, WORKFLOW, done, skipped)
 
   // El hook se agrega al pre-commit existente, no lo reemplaza.
-  const hookFull = resolve(process.cwd(), HOOK_PATH)
+  const hookFull = resolve(root, HOOK_PATH)
 
   if (existsSync(hookFull)) {
     const current = readFileSync(hookFull, 'utf8')
@@ -83,6 +98,14 @@ export function runInit() {
 
   for (const path of done) console.log(`  creado   ${path}`)
   for (const path of skipped) console.log(`  ya existe ${path}`)
+
+  if (!isHuskyInstalled(root)) {
+    console.log(
+      '\nAviso: husky no está instalado, así que git ignora .husky/pre-commit.' +
+        '\n  Para activarlo:  npx husky init' +
+        '\n  El job de CI funciona igual.',
+    )
+  }
 
   console.log('\nListo. El check avisa, no bloquea.')
   console.log('\nConfiguración opcional, en package.json:')

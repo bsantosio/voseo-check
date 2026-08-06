@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -284,5 +284,69 @@ describe('symlinks', () => {
     const { stdout } = cli(dir, ['--all'])
 
     assert.ok(!stdout.includes('AKIA123'), `no debe filtrar el contenido:\n${stdout}`)
+  })
+})
+
+describe('--all incluye archivos sin versionar', () => {
+  it('revisa un repo sin ningún commit', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'voseo-fresh-'))
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+    write(dir, { 'doc.md': 'Tenés que verlo.\n' })
+
+    assert.equal(cli(dir, ['--all', '--strict']).code, 1)
+  })
+
+  it('revisa un archivo nuevo sin agregar al índice', () => {
+    const dir = repo({ 'base.md': 'x\n' })
+    write(dir, { 'nuevo.md': 'Tenés que verlo.\n' })
+
+    assert.equal(cli(dir, ['--all', '--strict']).code, 1)
+  })
+
+  it('respeta .gitignore', () => {
+    const dir = repo({ 'base.md': 'x\n', '.gitignore': 'ignorado/\n' })
+    write(dir, { 'ignorado/x.md': 'Tenés que verlo.\n' })
+
+    assert.equal(cli(dir, ['--all', '--strict']).code, 0)
+  })
+})
+
+describe('base inalcanzable', () => {
+  it('explica qué hacer en vez de mostrar el error de git', () => {
+    const dir = repo({ 'doc.md': 'x\n' })
+    const { code, stdout } = cli(dir, ['--base', 'origin/no-existe'])
+
+    assert.equal(code, 2)
+    assert.match(stdout, /fetch-depth|no se encontró|no existe/i, `salida: ${stdout}`)
+  })
+})
+
+describe('--fix en modo staged deja el índice consistente', () => {
+  it('reindexa lo que corrigió', () => {
+    const dir = repo({ 'doc.md': 'base\n' })
+    write(dir, { 'doc.md': 'base\nTenés que verlo.\n' })
+    execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' })
+
+    cli(dir, ['--staged', '--fix'])
+
+    const staged = execFileSync('git', ['show', ':doc.md'], { cwd: dir, encoding: 'utf8' })
+    assert.match(staged, /Tienes que verlo/, 'el índice debe llevar el texto corregido')
+  })
+})
+
+describe('init', () => {
+  it('funciona desde un subdirectorio', () => {
+    const dir = repo({ 'sub/x.md': 'x\n' })
+    const { code } = cli(join(dir, 'sub'), ['init'])
+
+    assert.equal(code, 0)
+    assert.ok(existsSync(join(dir, '.github/workflows/voseo.yml')), 'el workflow va en la raíz')
+  })
+
+  it('avisa cuando husky no está instalado', () => {
+    const dir = repo({ 'x.md': 'x\n' })
+    const { stdout } = cli(dir, ['init'])
+
+    assert.match(stdout, /husky/i, `debe mencionar husky: ${stdout}`)
   })
 })
