@@ -94,18 +94,21 @@ describe('init con banderas', () => {
     assert.match(readFileSync(join(dir, '.husky/pre-commit'), 'utf8'), /--all/)
   })
 
-  it('--strict lo guarda en la configuración y en el workflow', () => {
+  it('--strict va al workflow, pero el package.json se indica sin tocarlo', () => {
     const dir = repo()
-    init(dir, ['--strict'])
+    const before = readFileSync(join(dir, 'package.json'), 'utf8')
+    const { stdout } = init(dir, ['--strict'])
 
-    assert.equal(config(dir).strict, true)
     assert.match(readFileSync(join(dir, '.github/workflows/voseo.yml'), 'utf8'), /strict: "true"/)
+    assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), before, 'no lo reescribe')
+    assert.match(stdout, /"strict": true/, 'indica qué agregar')
   })
 
-  it('sin --strict no ensucia el package.json', () => {
+  it('sin --strict no menciona configuración pendiente', () => {
     const dir = repo()
-    init(dir, ['--no-pre-push'])
+    const { stdout } = init(dir, ['--no-pre-push'])
 
+    assert.doesNotMatch(stdout, /"strict": true/)
     assert.equal(config(dir).strict, undefined)
   })
 })
@@ -120,7 +123,7 @@ describe('init interactivo', () => {
     assert.ok(existsSync(join(dir, '.husky/pre-push')), 'instala pre-push')
     assert.ok(!existsSync(join(dir, '.github/workflows/voseo.yml')), 'omite CI')
     assert.match(readFileSync(join(dir, '.husky/pre-commit'), 'utf8'), /--all/)
-    assert.equal(config(dir).strict, true)
+    assert.match(stdout, /"strict": true/, 'indica la configuración a agregar')
   })
 
   it('una respuesta vacía toma el default', () => {

@@ -5,7 +5,7 @@
  * bloquearse. Idempotente: informa y salta lo que ya existe.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 
@@ -56,8 +56,9 @@ function hook({ scope, staged }) {
  * @param {string} content
  * @param {string[]} done
  * @param {string[]} skipped
+ * @param {string[]} failed
  */
-function writeIfMissing(root, path, content, done, skipped) {
+function writeIfMissing(root, path, content, done, skipped, failed) {
   const full = resolve(root, path)
 
   if (existsSync(full)) {
@@ -65,9 +66,13 @@ function writeIfMissing(root, path, content, done, skipped) {
     return
   }
 
-  mkdirSync(dirname(full), { recursive: true })
-  writeFileSync(full, content, 'utf8')
-  done.push(path)
+  try {
+    mkdirSync(dirname(full), { recursive: true })
+    writeFileSync(full, content, 'utf8')
+    done.push(path)
+  } catch (error) {
+    failed.push(`${path}: ${error.message}`)
+  }
 }
 
 /**
@@ -77,27 +82,45 @@ function writeIfMissing(root, path, content, done, skipped) {
  * @param {string} line
  * @param {string[]} done
  * @param {string[]} skipped
+ * @param {string[]} failed
  */
-function addHook(root, path, line, done, skipped) {
+function addHook(root, path, line, done, skipped, failed) {
   const full = resolve(root, path)
 
-  if (!existsSync(full)) {
-    mkdirSync(dirname(full), { recursive: true })
-    writeFileSync(full, line, 'utf8')
-    chmodSync(full, 0o755)
-    done.push(path)
+  // Escribir a través de un enlace modificaría un hook compartido fuera del
+  // proyecto.
+  if (existsSync(full) && lstatSync(full).isSymbolicLink()) {
+    failed.push(`${path}: es un enlace simbólico`)
     return
   }
 
-  const current = readFileSync(full, 'utf8')
+  try {
+    if (!existsSync(full)) {
+      mkdirSync(dirname(full), { recursive: true })
+      writeFileSync(full, line, 'utf8')
+      chmodSync(full, 0o755)
+      done.push(path)
+      return
+    }
 
-  if (current.includes('voseo-check')) {
-    skipped.push(`${path} (ya lo invoca)`)
-    return
+    const current = readFileSync(full, 'utf8')
+
+    if (current.includes('voseo-check')) {
+      skipped.push(`${path} (ya lo invoca)`)
+      return
+    }
+
+    // Una línea después de `exec` nunca se ejecuta.
+    if (/^\s*exec\s/m.test(current)) {
+      failed.push(`${path}: contiene un \`exec\`; agrega la línea a mano antes de él:\n    ${line.trim()}`)
+      return
+    }
+
+    writeFileSync(full, `${current.trimEnd()}\n\n${line}`, 'utf8')
+    done.push(`${path} (línea agregada)`)
+  } catch (error) {
+    failed.push(`${path}: ${error.message}`)
   }
-
-  writeFileSync(full, `${current.trimEnd()}\n\n${line}`, 'utf8')
-  done.push(`${path} (línea agregada)`)
 }
 
 /**
@@ -111,25 +134,23 @@ function isHuskyInstalled(root) {
 }
 
 /**
- * Guarda `strict` en package.json, o en voseo.config.json si no hay paquete.
+ * `strict` NO se escribe en package.json: reescribir el archivo del proyecto
+ * con JSON.stringify le cambia la indentación, y con enteros grandes o
+ * notación exponencial pierde datos. Se indica qué agregar y lo agrega quien
+ * corresponde.
+ *
  * @param {string} root
- * @param {string[]} done
+ * @param {string[]} notes
  */
-function saveStrict(root, done) {
-  const packagePath = resolve(root, 'package.json')
+function explainStrict(root, notes) {
+  const target = existsSync(resolve(root, 'package.json'))
+    ? 'package.json'
+    : 'voseo.config.json'
 
-  if (existsSync(packagePath)) {
-    const pkg = JSON.parse(readFileSync(packagePath, 'utf8'))
-    pkg.voseo = { ...pkg.voseo, strict: true }
-    writeFileSync(packagePath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8')
-    done.push('package.json → "voseo": { "strict": true }')
-    return
-  }
-
-  const configPath = resolve(root, 'voseo.config.json')
-  const current = existsSync(configPath) ? JSON.parse(readFileSync(configPath, 'utf8')) : {}
-  writeFileSync(configPath, `${JSON.stringify({ ...current, strict: true }, null, 2)}\n`, 'utf8')
-  done.push('voseo.config.json')
+  notes.push(
+    `Para que falle el build, agrega esto a ${target}:\n` +
+      '    "voseo": { "strict": true }',
+  )
 }
 
 /**
@@ -151,6 +172,15 @@ function parseInitArgs(args) {
 }
 
 /**
+ * Espera activa breve, para reintentar una lectura de stdin que aún no tiene
+ * datos. `Atomics.wait` bloquea sin quemar CPU y no necesita dependencias.
+ * @param {number} ms
+ */
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+/**
  * Fuente de respuestas. Con terminal se pregunta de a una; sin terminal se
  * consume el stdin ya escrito, que es lo que permite probar el flujo completo.
  * @returns {((prompt: string) => Promise<string>) & { close: () => void }}
@@ -166,11 +196,17 @@ function createPrompt() {
   }
 
   /** @type {string[]} */
+  // Un pipe sin datos todavía devuelve EAGAIN; tragarlo haría que todas las
+  // respuestas cayeran al default sin que nadie se entere.
   let piped = []
-  try {
-    piped = readFileSync(0, 'utf8').split('\n')
-  } catch {
-    piped = []
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try {
+      piped = readFileSync(0, 'utf8').split('\n')
+      break
+    } catch (error) {
+      if (error.code !== 'EAGAIN') break
+      sleepSync(20)
+    }
   }
 
   let index = 0
@@ -265,29 +301,41 @@ export async function runInit(args = []) {
   const done = []
   /** @type {string[]} */
   const skipped = []
+  /** @type {string[]} */
+  const failed = []
 
   if (answers.ci) {
-    writeIfMissing(root, WORKFLOW_PATH, workflow({ strict: answers.strict }), done, skipped)
+    writeIfMissing(root, WORKFLOW_PATH, workflow({ strict: answers.strict }), done, skipped, failed)
   }
 
   if (answers.preCommit) {
-    addHook(root, PRE_COMMIT_PATH, hook({ scope: answers.scope, staged: true }), done, skipped)
+    addHook(root, PRE_COMMIT_PATH, hook({ scope: answers.scope, staged: true }), done, skipped, failed)
   }
 
   if (answers.prePush) {
-    addHook(root, PRE_PUSH_PATH, hook({ scope: answers.scope, staged: false }), done, skipped)
+    addHook(root, PRE_PUSH_PATH, hook({ scope: answers.scope, staged: false }), done, skipped, failed)
   }
 
-  if (answers.strict) saveStrict(root, done)
+  /** @type {string[]} */
+  const notes = []
+  if (answers.strict) explainStrict(root, notes)
 
   for (const path of done) console.log(`  creado   ${path}`)
   for (const path of skipped) console.log(`  ya existe ${path}`)
+
+  for (const note of notes) console.log(`\n${note}`)
 
   if ((answers.preCommit || answers.prePush) && !isHuskyInstalled(root)) {
     console.log(
       '\nAviso: husky no está instalado, así que git ignora los hooks de .husky/.' +
         '\n  Para activarlo:  npx husky init',
     )
+  }
+
+  if (failed.length > 0) {
+    for (const problem of failed) console.error(`  falló   ${problem}`)
+    console.error('\nvoseo-check init: quedó incompleto.')
+    return 2
   }
 
   console.log(

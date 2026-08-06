@@ -13,7 +13,7 @@ import { fixFiles } from './fix.mjs'
 import { compileIgnore } from './ignore.mjs'
 import { runInit } from './init.mjs'
 import { report, reportJson } from './report.mjs'
-import { collectLines, detectMode, projectRoot, restage } from './sources.mjs'
+import { collectLines, detectMode, dirtyFiles, projectRoot } from './sources.mjs'
 
 const HELP = `
 voseo-check — detecta voseo rioplatense en las líneas que agregas.
@@ -116,9 +116,21 @@ function parseArgs(args) {
   }
 }
 
+/** Motivo de omisión → explicación y si exige atención del autor. */
+const SKIP_REASONS = {
+  dirty: 'tiene cambios sin indexar; indexalos o usa --all',
+  symlink: 'es un enlace simbólico',
+  outside: 'resuelve fuera del proyecto',
+  unreadable: 'no se pudo leer',
+  'not-utf8': 'no es UTF-8 y reescribirlo alteraría su codificación',
+  'write-failed': 'no se pudo escribir',
+}
+
 /**
- * Aplica `--fix` y reporta. En modo diff solo se corrigen las líneas que el
- * modo seleccionó; con `--all`, el archivo entero.
+ * Aplica `--fix` y reporta.
+ *
+ * No indexa nada: qué entra al commit lo decide el autor. En modo diff corrige
+ * solo las líneas seleccionadas; con `--all`, el archivo entero.
  *
  * @param {import('./detect.mjs').Finding[]} findings
  * @param {{ config: any, selection: any, strict: boolean, format: string }} context
@@ -147,12 +159,10 @@ function runFix(findings, { config, selection, strict, format }) {
     extraTerms: config.extraTerms,
     allow: config.allow,
     root: projectRoot(),
+    dirty: selection.mode === 'all' ? new Set() : dirtyFiles(),
   })
-  const pending = result.skipped
 
-  if (selection.mode === 'staged' && result.changed.length > 0 && format === 'json') {
-    restage(result.changed)
-  }
+  const failed = result.skipped.filter((entry) => entry.reason !== 'dirty').length
 
   if (format === 'json') {
     console.log(
@@ -160,33 +170,41 @@ function runFix(findings, { config, selection, strict, format }) {
         {
           applied: result.applied,
           changed: result.changed,
-          pending,
-          unreadable: result.unreadable,
+          pending: result.pending,
+          skipped: result.skipped,
         },
         null,
         2,
       ),
     )
-    return strict && pending > 0 ? 1 : 0
+    return failed > 0 || (strict && result.pending > 0) ? 1 : 0
   }
 
   console.log(`voseo-check: ${result.applied} corregido(s) en ${result.changed.length} archivo(s).`)
 
-  // En modo staged el índice quedaría con el contenido viejo y el commit se
-  // llevaría lo que se acaba de corregir.
-  if (selection.mode === 'staged' && result.changed.length > 0) {
-    console.log(restage(result.changed) ? '  reindexados.' : '  no se pudieron reindexar.')
+  for (const { file, reason } of result.skipped) {
+    console.log(`  omitido ${neutralizePath(file)}: ${SKIP_REASONS[reason] ?? reason}`)
   }
 
-  if (pending > 0) {
-    console.log(`  ${pending} sin corrección automática: los tiene que reescribir el autor.`)
+  if (result.pending > 0) {
+    console.log(`  ${result.pending} sin corrección automática: los reescribe el autor.`)
   }
 
-  for (const file of result.unreadable) {
-    console.log(`  omitido ${file}: no se puede reescribir sin alterar su codificación.`)
+  if (result.changed.length > 0 && selection.mode !== 'all') {
+    console.log('\n  Revisa los cambios y agrégalos al índice cuando estés conforme.')
   }
 
-  return strict && pending > 0 ? 1 : 0
+  return failed > 0 || (strict && result.pending > 0) ? 1 : 0
+}
+
+/**
+ * Una ruta llega desde el repositorio, así que puede traer un `::` que GitHub
+ * Actions interpretaría como comando de workflow.
+ * @param {string} value
+ * @returns {string}
+ */
+function neutralizePath(value) {
+  return value.replace(/::/g, ': :').replace(/[\r\n]+/g, ' ')
 }
 
 function main() {

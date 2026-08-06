@@ -38,19 +38,19 @@ describe('fixContent', () => {
   })
 
   it('NO toca los enclíticos y los cuenta como omitidos', () => {
-    const { content, applied, skipped } = fixContent('Por favor hacelo ahora.')
+    const { content, applied, pending } = fixContent('Por favor hacelo ahora.')
 
     assert.equal(content, 'Por favor hacelo ahora.')
     assert.equal(applied, 0)
-    assert.equal(skipped, 1)
+    assert.equal(pending, 1)
   })
 
   it('corrige el término y deja el enclítico en la misma línea', () => {
-    const { content, applied, skipped } = fixContent('Si tenés dudas, hacelo igual.')
+    const { content, applied, pending } = fixContent('Si tenés dudas, hacelo igual.')
 
     assert.equal(content, 'Si tienes dudas, hacelo igual.')
     assert.equal(applied, 1)
-    assert.equal(skipped, 1)
+    assert.equal(pending, 1)
   })
 
   it('no toca una línea marcada con voseo-ok', () => {

@@ -1,15 +1,24 @@
 /**
  * `--fix`: reescribe en disco los hallazgos de `kind: 'term'`, conservando
- * mayúsculas. Los enclíticos y el léxico se cuentan como omitidos.
+ * mayúsculas. Los enclíticos y el léxico se cuentan como pendientes.
  *
  * Por defecto corrige solo las líneas que el modo seleccionó; con `--all`,
  * el archivo entero.
+ *
+ * Nunca escribe cuando no puede garantizar el resultado: si el archivo tiene
+ * cambios sin indexar (las coordenadas del diff describirían otro contenido),
+ * si no es UTF-8, o si la ruta sale del proyecto. Cada omisión lleva su motivo.
  */
 
-import { lstatSync, readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { dirname, relative, resolve } from 'node:path'
 
 import { detectInText, ESCAPE_HATCH } from './detect.mjs'
+
+/**
+ * @typedef {'dirty' | 'symlink' | 'outside' | 'unreadable' | 'not-utf8' | 'write-failed'} SkipReason
+ * @typedef {{ file: string, reason: SkipReason }} Skipped
+ */
 
 /**
  * Copia el patrón de mayúsculas del original sobre el reemplazo.
@@ -30,25 +39,32 @@ export function matchCase(original, replacement) {
 }
 
 /**
- * Aplica los reemplazos de una sola línea.
+ * Aplica los reemplazos de una línea.
+ *
+ * Trabaja sobre la forma NFC porque el detector devuelve los términos
+ * normalizados: buscarlos dentro de una línea NFD no encontraría nada. Una
+ * línea corregida queda, por lo tanto, en NFC.
+ *
  * @param {string} line
  * @param {{ extraTerms?: Map<string, string>, allow?: Set<string> }} options
- * @returns {{ line: string, applied: number, skipped: number }}
+ * @returns {{ line: string, applied: number, pending: number }}
  */
 function fixLine(line, options) {
   const allow = options.allow ?? new Set()
 
-  if (line.includes(ESCAPE_HATCH)) return { line, applied: 0, skipped: 0 }
+  if (line.includes(ESCAPE_HATCH)) return { line, applied: 0, pending: 0 }
 
   const hits = detectInText(line, options).filter((hit) => !allow.has(hit.term.toLowerCase()))
 
-  let next = line
+  if (hits.length === 0) return { line, applied: 0, pending: 0 }
+
+  let next = line.normalize('NFC')
   let applied = 0
-  let skipped = 0
+  let pending = 0
 
   for (const hit of hits) {
     if (hit.kind !== 'term') {
-      skipped += 1
+      pending += 1
       continue
     }
 
@@ -59,108 +75,63 @@ function fixLine(line, options) {
       'gu',
     )
 
-    let count = 0
     next = next.replace(pattern, (match) => {
-      count += 1
+      applied += 1
       return matchCase(match, hit.fix)
     })
-    applied += count
   }
 
-  return { line: next, applied, skipped }
+  return { line: next, applied, pending }
 }
 
 /**
  * @param {string} content
  * @param {{ extraTerms?: Map<string, string>, allow?: Set<string>, lines?: Set<number> }} [options]
- * @returns {{ content: string, applied: number, skipped: number }}
+ * @returns {{ content: string, applied: number, pending: number }}
  */
 export function fixContent(content, options = {}) {
   const only = options.lines
   let applied = 0
-  let skipped = 0
+  let pending = 0
 
   const lines = content.split('\n').map((line, index) => {
     if (only && !only.has(index + 1)) return line
 
     const result = fixLine(line, options)
     applied += result.applied
-    skipped += result.skipped
+    pending += result.pending
     return result.line
   })
 
-  return { content: lines.join('\n'), applied, skipped }
+  return { content: lines.join('\n'), applied, pending }
 }
 
 /**
- * ¿El contenido se puede reescribir sin destruirlo? Node sustituye por U+FFFD
- * cualquier byte que no sea UTF-8 válido, así que reescribir un archivo en
- * otra codificación perdería todos sus acentos.
+ * Node reemplaza por U+FFFD cualquier byte que no sea UTF-8 válido, así que
+ * reescribir un archivo en otra codificación perdería sus acentos.
  * @param {Buffer} buffer
  * @param {string} decoded
  * @returns {boolean}
  */
-function isSafeToRewrite(buffer, decoded) {
+function isUtf8(buffer, decoded) {
   return !decoded.includes('\u0000') && Buffer.from(decoded, 'utf8').equals(buffer)
 }
 
 /**
- * @param {Map<string, Set<number>> | string[]} targets archivos, o archivo → líneas
- * @param {{ extraTerms?: Map<string, string>, allow?: Set<string>, root?: string }} [options]
- * @returns {{ changed: string[], applied: number, skipped: number, unreadable: string[] }}
+ * ¿La ruta resuelta sigue dentro del proyecto? Comprueba el DIRECTORIO con
+ * `realpath`: un enlace en cualquier tramo intermedio saca la escritura del
+ * árbol aunque el último componente sea un archivo común.
+ * @param {string} full
+ * @param {string} root
+ * @returns {boolean}
  */
-export function fixFiles(targets, options = {}) {
-  /** @type {[string, Set<number> | undefined][]} */
-  const entries = Array.isArray(targets)
-    ? targets.map((file) => [file, undefined])
-    : [...targets.entries()]
-
-  const changed = []
-  const unreadable = []
-  let applied = 0
-  let skipped = 0
-
-  for (const [file, lines] of entries) {
-    // Las rutas vienen relativas a la raíz del proyecto, no al cwd.
-    const full = options.root ? resolve(options.root, file) : file
-
-    // Escribir a través de un symlink modificaría su destino, que puede estar
-    // fuera del proyecto.
-    if (isSymlink(full)) {
-      unreadable.push(file)
-      continue
-    }
-
-    let buffer
-    try {
-      buffer = readFileSync(full)
-    } catch {
-      unreadable.push(file)
-      continue
-    }
-
-    const original = buffer.toString('utf8')
-
-    if (!isSafeToRewrite(buffer, original)) {
-      unreadable.push(file)
-      continue
-    }
-
-    const result = fixContent(original, { ...options, lines })
-    applied += result.applied
-    skipped += result.skipped
-
-    if (result.content === original) continue
-
-    try {
-      writeFileSync(full, result.content, 'utf8')
-      changed.push(file)
-    } catch {
-      unreadable.push(file)
-    }
+function isInsideProject(full, root) {
+  try {
+    const rel = relative(realpathSync(root), realpathSync(dirname(full)))
+    return rel === '' || !rel.startsWith('..')
+  } catch {
+    return false
   }
-
-  return { changed, applied, skipped, unreadable }
 }
 
 /**
@@ -173,6 +144,82 @@ function isSymlink(path) {
   } catch {
     return false
   }
+}
+
+/**
+ * @param {Map<string, Set<number>> | string[]} targets archivos, o archivo → líneas
+ * @param {{ extraTerms?: Map<string, string>, allow?: Set<string>, root?: string, dirty?: Set<string> }} [options]
+ * @returns {{ changed: string[], applied: number, pending: number, skipped: Skipped[] }}
+ */
+export function fixFiles(targets, options = {}) {
+  /** @type {[string, Set<number> | undefined][]} */
+  const entries = Array.isArray(targets)
+    ? targets.map((file) => [file, undefined])
+    : [...targets.entries()]
+
+  const root = options.root ?? process.cwd()
+  const dirty = options.dirty ?? new Set()
+
+  /** @type {string[]} */
+  const changed = []
+  /** @type {Skipped[]} */
+  const skipped = []
+  let applied = 0
+  let pending = 0
+
+  for (const [file, lines] of entries) {
+    // Las coordenadas vienen del índice; con cambios sin indexar el archivo en
+    // disco es otro y se corregiría la línea equivocada.
+    if (lines && dirty.has(file)) {
+      skipped.push({ file, reason: 'dirty' })
+      continue
+    }
+
+    const full = resolve(root, file)
+
+    if (isSymlink(full)) {
+      skipped.push({ file, reason: 'symlink' })
+      continue
+    }
+
+    if (!isInsideProject(full, root)) {
+      skipped.push({ file, reason: 'outside' })
+      continue
+    }
+
+    let buffer
+    try {
+      buffer = readFileSync(full)
+    } catch {
+      skipped.push({ file, reason: 'unreadable' })
+      continue
+    }
+
+    const original = buffer.toString('utf8')
+
+    if (!isUtf8(buffer, original)) {
+      skipped.push({ file, reason: 'not-utf8' })
+      continue
+    }
+
+    const result = fixContent(original, { ...options, lines })
+    pending += result.pending
+
+    if (result.content === original) continue
+
+    try {
+      writeFileSync(full, result.content, 'utf8')
+    } catch {
+      skipped.push({ file, reason: 'write-failed' })
+      continue
+    }
+
+    // Solo cuenta lo que llegó al disco.
+    applied += result.applied
+    changed.push(file)
+  }
+
+  return { changed, applied, pending, skipped }
 }
 
 /**

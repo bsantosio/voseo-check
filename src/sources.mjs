@@ -116,14 +116,14 @@ function findDefaultBase() {
 }
 
 /**
- * Vuelve a indexar los archivos indicados. En un pre-commit, sin esto el
- * commit se llevaría el contenido anterior a la corrección.
- * @param {string[]} files rutas relativas a la raíz
- * @returns {boolean} si la operación tuvo éxito
+ * Archivos con cambios en el árbol de trabajo que no están en el índice.
+ * `--fix` no los toca: las coordenadas del diff describen el índice, no lo
+ * que hay en disco.
+ * @returns {Set<string>}
  */
-export function restage(files) {
-  if (files.length === 0) return true
-  return tryGit(['add', '--', ...files]) !== null
+export function dirtyFiles() {
+  const output = tryGit(['diff', '--name-only', '-z'])
+  return new Set(output ? output.split('\0').filter(Boolean) : [])
 }
 
 /**
@@ -156,7 +156,16 @@ function readDiff({ mode, base }) {
     '-c', 'diff.mnemonicPrefix=false',
     '-c', 'diff.noprefix=false',
   ]
-  const common = ['--unified=0', '--no-color', '--diff-filter=ACMR', '--src-prefix=a/', '--dst-prefix=b/']
+  // `--text` fuerza el diff textual: un `.gitattributes` con `-diff` haría que
+  // git informe "Binary files differ" y la revisión no vería una sola línea.
+  const common = [
+    '--unified=0',
+    '--no-color',
+    '--text',
+    '--diff-filter=ACMR',
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
+  ]
 
   if (mode !== 'staged' && base) {
     if (!tryGit(['rev-parse', '--verify', '--quiet', `${base}^{commit}`])) {
@@ -173,6 +182,50 @@ function readDiff({ mode, base }) {
       : [...config, 'diff', `${base}...HEAD`, ...common]
 
   return git(args)
+}
+
+/**
+ * Git entrecomilla el path al estilo C cuando contiene `"`, `\\`, tabulador o
+ * salto de línea. `core.quotePath=false` solo evita el escape octal de los
+ * caracteres no ASCII, así que el resto hay que deshacerlo aquí.
+ * @param {string} path
+ * @returns {string}
+ */
+export function unquotePath(path) {
+  if (!path.startsWith('"') || !path.endsWith('"')) return path
+
+  const body = path.slice(1, -1)
+  let result = ''
+
+  for (let i = 0; i < body.length; i += 1) {
+    if (body[i] !== '\\') {
+      result += body[i]
+      continue
+    }
+
+    const next = body[i + 1]
+    i += 1
+
+    /** @type {Record<string, string>} */
+    const simple = { n: '\n', t: '\t', r: '\r', '"': '"', '\\': '\\', a: '\x07', b: '\b', f: '\f', v: '\v' }
+
+    if (next in simple) {
+      result += simple[next]
+      continue
+    }
+
+    // Escape octal de tres dígitos.
+    if (next >= '0' && next <= '7') {
+      const octal = body.slice(i, i + 3)
+      result += String.fromCharCode(parseInt(octal, 8))
+      i += 2
+      continue
+    }
+
+    result += next
+  }
+
+  return result
 }
 
 /**
@@ -206,8 +259,7 @@ export function collectAddedLines(diff, isIgnoredByConfig, paths = []) {
 
       // Solo es encabezado si viene inmediatamente después del "---".
       if (sawOldHeader && raw.startsWith('+++ ')) {
-        // Git cierra el path con un TAB cuando contiene espacios.
-        const path = raw.slice(4).replace(/\t$/, '')
+        const path = unquotePath(raw.slice(4).replace(/\t$/, ''))
         file = path === '/dev/null' ? '' : path.replace(/^b\//, '')
         sawOldHeader = false
         continue

@@ -321,16 +321,19 @@ describe('base inalcanzable', () => {
   })
 })
 
-describe('--fix en modo staged deja el índice consistente', () => {
-  it('reindexa lo que corrigió', () => {
+describe('--fix deja el índice al autor', () => {
+  it('corrige el disco y avisa que hay que indexar', () => {
     const dir = repo({ 'doc.md': 'base\n' })
     write(dir, { 'doc.md': 'base\nTenés que verlo.\n' })
     execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' })
 
-    cli(dir, ['--staged', '--fix'])
+    const { stdout } = cli(dir, ['--staged', '--fix'])
+
+    assert.match(readFileSync(join(dir, 'doc.md'), 'utf8'), /Tienes que verlo/)
+    assert.match(stdout, /índice/i, 'debe recordar que falta indexar')
 
     const staged = execFileSync('git', ['show', ':doc.md'], { cwd: dir, encoding: 'utf8' })
-    assert.match(staged, /Tienes que verlo/, 'el índice debe llevar el texto corregido')
+    assert.match(staged, /Tenés/, 'indexar es decisión del autor')
   })
 })
 
