@@ -22,7 +22,7 @@ voseo-check — detecta voseo rioplatense en las líneas que agregas.
   npx voseo-check docs/            acota la revisión a una ruta
   npx voseo-check --all            audita el proyecto completo
   npx voseo-check --fix            corrige lo que tenga reemplazo directo
-  npx voseo-check init             deja el repo integrado
+  npx voseo-check init             instala hooks y CI (pregunta qué instalar)
 
 Modos (normalmente no hace falta elegirlos):
   --staged                         solo lo que está en el índice
@@ -36,6 +36,14 @@ Opciones:
   --github                         emite anotaciones de GitHub Actions
   --quiet                          no imprime nada si no hay hallazgos
   -h, --help                       esta ayuda
+
+init acepta banderas para uso no interactivo:
+  --pre-commit / --no-pre-commit   hook de commit (por defecto sí)
+  --pre-push   / --no-pre-push     hook de push (por defecto no)
+  --ci         / --no-ci           workflow de pull request (por defecto sí)
+  --scope <diff|all>               qué abarca la revisión (por defecto diff)
+  --strict                         fallar en vez de avisar
+  --yes                            no preguntar aunque haya terminal
 
 Configuración (opcional), en package.json → "voseo" o en voseo.config.json:
   { "ignore": ["docs/legacy/**"], "terms": {}, "allow": [], "strict": false }
@@ -185,7 +193,8 @@ function main() {
   const argv = process.argv.slice(2)
 
   if (argv[0] === 'init') {
-    process.exit(runInit())
+    runInit(argv.slice(1)).then((code) => process.exit(code))
+    return
   }
 
   const flags = parseArgs(argv)

@@ -1,0 +1,134 @@
+/**
+ * Tests de `voseo-check init`.
+ *
+ * El modo interactivo se ejercita alimentando stdin; el no interactivo
+ * (sin TTY, como en CI) debe resolverse solo con banderas y defaults.
+ */
+
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const CLI = fileURLToPath(new URL('../src/cli.mjs', import.meta.url))
+
+/** @returns {string} */
+function repo() {
+  const dir = mkdtempSync(join(tmpdir(), 'voseo-init-'))
+  execFileSync('git', ['init', '-q'], { cwd: dir })
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'x' }), 'utf8')
+  return dir
+}
+
+/**
+ * @param {string} cwd
+ * @param {string[]} args
+ * @param {string} [input]
+ */
+function init(cwd, args = [], input = '') {
+  try {
+    return {
+      stdout: execFileSync('node', [CLI, 'init', ...args], { cwd, encoding: 'utf8', input }),
+      code: 0,
+    }
+  } catch (error) {
+    return { stdout: `${error.stdout ?? ''}${error.stderr ?? ''}`, code: error.status }
+  }
+}
+
+/**
+ * @param {string} dir
+ * @returns {object}
+ */
+function config(dir) {
+  return JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).voseo ?? {}
+}
+
+describe('init sin TTY (CI, scripts)', () => {
+  it('no se queda esperando respuestas', () => {
+    const dir = repo()
+    const { code } = init(dir)
+
+    assert.equal(code, 0)
+  })
+
+  it('aplica los defaults: pre-commit y CI, sin pre-push', () => {
+    const dir = repo()
+    init(dir)
+
+    assert.ok(existsSync(join(dir, '.husky/pre-commit')), 'pre-commit')
+    assert.ok(existsSync(join(dir, '.github/workflows/voseo.yml')), 'workflow')
+    assert.ok(!existsSync(join(dir, '.husky/pre-push')), 'pre-push no va por defecto')
+  })
+})
+
+describe('init con banderas', () => {
+  it('--pre-push instala el hook de push', () => {
+    const dir = repo()
+    init(dir, ['--pre-push'])
+
+    assert.ok(existsSync(join(dir, '.husky/pre-push')))
+  })
+
+  it('--no-pre-commit lo omite', () => {
+    const dir = repo()
+    init(dir, ['--no-pre-commit'])
+
+    assert.ok(!existsSync(join(dir, '.husky/pre-commit')))
+  })
+
+  it('--no-ci omite el workflow', () => {
+    const dir = repo()
+    init(dir, ['--no-ci'])
+
+    assert.ok(!existsSync(join(dir, '.github/workflows/voseo.yml')))
+  })
+
+  it('--scope all deja los hooks revisando todo el proyecto', () => {
+    const dir = repo()
+    init(dir, ['--scope', 'all'])
+
+    assert.match(readFileSync(join(dir, '.husky/pre-commit'), 'utf8'), /--all/)
+  })
+
+  it('--strict lo guarda en la configuración y en el workflow', () => {
+    const dir = repo()
+    init(dir, ['--strict'])
+
+    assert.equal(config(dir).strict, true)
+    assert.match(readFileSync(join(dir, '.github/workflows/voseo.yml'), 'utf8'), /strict: "true"/)
+  })
+
+  it('sin --strict no ensucia el package.json', () => {
+    const dir = repo()
+    init(dir, ['--no-pre-push'])
+
+    assert.equal(config(dir).strict, undefined)
+  })
+})
+
+describe('init interactivo', () => {
+  it('pregunta y respeta las respuestas', () => {
+    const dir = repo()
+    // pre-commit: sí · pre-push: sí · CI: no · alcance: todo · strict: sí
+    const { stdout } = init(dir, ['--interactive'], 's\ns\nn\n2\ns\n')
+
+    assert.match(stdout, /pre-commit/i, 'debe preguntar por el pre-commit')
+    assert.ok(existsSync(join(dir, '.husky/pre-push')), 'instala pre-push')
+    assert.ok(!existsSync(join(dir, '.github/workflows/voseo.yml')), 'omite CI')
+    assert.match(readFileSync(join(dir, '.husky/pre-commit'), 'utf8'), /--all/)
+    assert.equal(config(dir).strict, true)
+  })
+
+  it('una respuesta vacía toma el default', () => {
+    const dir = repo()
+    init(dir, ['--interactive'], '\n\n\n\n\n')
+
+    assert.ok(existsSync(join(dir, '.husky/pre-commit')), 'default sí')
+    assert.ok(!existsSync(join(dir, '.husky/pre-push')), 'default no')
+    assert.ok(existsSync(join(dir, '.github/workflows/voseo.yml')), 'default sí')
+  })
+})

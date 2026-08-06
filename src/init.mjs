@@ -1,17 +1,28 @@
 /**
- * `voseo-check init`: escribe el workflow de CI y el hook de pre-commit.
- * Idempotente — informa y salta lo que ya existe.
+ * `voseo-check init`: instala hooks y workflow según lo que se elija.
+ *
+ * Con TTY pregunta; sin TTY (CI, scripts) aplica banderas y defaults sin
+ * bloquearse. Idempotente: informa y salta lo que ya existe.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { createInterface } from 'node:readline/promises'
 
 import { projectRoot } from './sources.mjs'
 
 const WORKFLOW_PATH = '.github/workflows/voseo.yml'
-const HOOK_PATH = '.husky/pre-commit'
+const PRE_COMMIT_PATH = '.husky/pre-commit'
+const PRE_PUSH_PATH = '.husky/pre-push'
 
-const WORKFLOW = `name: Voseo
+/**
+ * @param {{ strict: boolean }} options
+ * @returns {string}
+ */
+function workflow({ strict }) {
+  const withInput = strict ? '\n        with:\n          strict: "true"' : ''
+
+  return `name: Voseo
 
 on:
   pull_request:
@@ -24,10 +35,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: bsantosio/voseo-check@v1
+      - uses: bsantosio/voseo-check@v1${withInput}
 `
+}
 
-const HOOK_LINE = 'npx --yes voseo-check --staged --quiet || true'
+/**
+ * El hook avisa y nunca frena el commit: `--strict` vive en la configuración,
+ * para que la decisión de bloquear se tome en un solo lugar.
+ * @param {{ scope: string, staged: boolean }} options
+ * @returns {string}
+ */
+function hook({ scope, staged }) {
+  const args = scope === 'all' ? '--all' : staged ? '--staged' : ''
+  return `npx --yes voseo-check ${args} --quiet || true\n`.replace('  ', ' ')
+}
 
 /**
  * @param {string} root
@@ -50,8 +71,38 @@ function writeIfMissing(root, path, content, done, skipped) {
 }
 
 /**
+ * Agrega la línea a un hook existente en vez de reemplazarlo.
+ * @param {string} root
+ * @param {string} path
+ * @param {string} line
+ * @param {string[]} done
+ * @param {string[]} skipped
+ */
+function addHook(root, path, line, done, skipped) {
+  const full = resolve(root, path)
+
+  if (!existsSync(full)) {
+    mkdirSync(dirname(full), { recursive: true })
+    writeFileSync(full, line, 'utf8')
+    chmodSync(full, 0o755)
+    done.push(path)
+    return
+  }
+
+  const current = readFileSync(full, 'utf8')
+
+  if (current.includes('voseo-check')) {
+    skipped.push(`${path} (ya lo invoca)`)
+    return
+  }
+
+  writeFileSync(full, `${current.trimEnd()}\n\n${line}`, 'utf8')
+  done.push(`${path} (línea agregada)`)
+}
+
+/**
  * Husky redirige los hooks con core.hooksPath y deja su runtime en .husky/_.
- * Sin eso, un archivo en .husky/pre-commit no lo ejecuta nadie.
+ * Sin eso, un archivo en .husky/ no lo ejecuta nadie.
  * @param {string} root
  * @returns {boolean}
  */
@@ -60,9 +111,133 @@ function isHuskyInstalled(root) {
 }
 
 /**
- * @returns {number} exit code
+ * Guarda `strict` en package.json, o en voseo.config.json si no hay paquete.
+ * @param {string} root
+ * @param {string[]} done
  */
-export function runInit() {
+function saveStrict(root, done) {
+  const packagePath = resolve(root, 'package.json')
+
+  if (existsSync(packagePath)) {
+    const pkg = JSON.parse(readFileSync(packagePath, 'utf8'))
+    pkg.voseo = { ...pkg.voseo, strict: true }
+    writeFileSync(packagePath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8')
+    done.push('package.json → "voseo": { "strict": true }')
+    return
+  }
+
+  const configPath = resolve(root, 'voseo.config.json')
+  const current = existsSync(configPath) ? JSON.parse(readFileSync(configPath, 'utf8')) : {}
+  writeFileSync(configPath, `${JSON.stringify({ ...current, strict: true }, null, 2)}\n`, 'utf8')
+  done.push('voseo.config.json')
+}
+
+/**
+ * @param {string[]} args
+ * @returns {{ interactive: boolean, preCommit: boolean | null, prePush: boolean | null, ci: boolean | null, scope: string | null, strict: boolean | null }}
+ */
+function parseInitArgs(args) {
+  const has = (/** @type {string} */ flag) => args.includes(flag)
+  const scopeIndex = args.indexOf('--scope')
+
+  return {
+    interactive: has('--interactive') || (process.stdin.isTTY === true && !has('--yes')),
+    preCommit: has('--no-pre-commit') ? false : has('--pre-commit') ? true : null,
+    prePush: has('--no-pre-push') ? false : has('--pre-push') ? true : null,
+    ci: has('--no-ci') ? false : has('--ci') ? true : null,
+    scope: scopeIndex === -1 ? null : args[scopeIndex + 1],
+    strict: has('--no-strict') ? false : has('--strict') ? true : null,
+  }
+}
+
+/**
+ * Fuente de respuestas. Con terminal se pregunta de a una; sin terminal se
+ * consume el stdin ya escrito, que es lo que permite probar el flujo completo.
+ * @returns {((prompt: string) => Promise<string>) & { close: () => void }}
+ */
+function createPrompt() {
+  if (process.stdin.isTTY) {
+    const rl = createInterface({ input: process.stdin, output: process.stdout })
+    const asker = Object.assign(
+      (/** @type {string} */ prompt) => rl.question(prompt),
+      { close: () => rl.close() },
+    )
+    return asker
+  }
+
+  /** @type {string[]} */
+  let piped = []
+  try {
+    piped = readFileSync(0, 'utf8').split('\n')
+  } catch {
+    piped = []
+  }
+
+  let index = 0
+
+  return Object.assign(
+    async (/** @type {string} */ prompt) => {
+      process.stdout.write(prompt)
+      const answer = piped[index] ?? ''
+      index += 1
+      process.stdout.write(`${answer}\n`)
+      return answer
+    },
+    { close: () => {} },
+  )
+}
+
+/**
+ * @param {(prompt: string) => Promise<string>} prompt
+ * @param {string} question
+ * @param {boolean} fallback
+ * @returns {Promise<boolean>}
+ */
+async function ask(prompt, question, fallback) {
+  const suffix = fallback ? '[S/n]' : '[s/N]'
+  const answer = (await prompt(`${question} ${suffix} `)).trim().toLowerCase()
+
+  if (answer === '') return fallback
+  return ['s', 'si', 'sí', 'y', 'yes'].includes(answer)
+}
+
+/**
+ * @typedef {{ preCommit: boolean, prePush: boolean, ci: boolean, scope: string, strict: boolean }} InitAnswers
+ */
+
+/**
+ * @param {InitAnswers} defaults
+ * @returns {Promise<InitAnswers>}
+ */
+async function askAll(defaults) {
+  const prompt = createPrompt()
+
+  try {
+    console.log('voseo-check init\n')
+
+    const preCommit = await ask(prompt, 'Revisar antes de cada commit (pre-commit)?', defaults.preCommit)
+    const prePush = await ask(prompt, 'Revisar antes de cada push (pre-push)?', defaults.prePush)
+    const ci = await ask(prompt, 'Agregar el workflow de CI para los pull requests?', defaults.ci)
+
+    const scopeAnswer = (
+      await prompt('\nQué abarca la revisión?\n  1) solo lo que cambia (recomendado)\n  2) todo el proyecto\n> ')
+    ).trim()
+    const scope = scopeAnswer === '2' ? 'all' : 'diff'
+
+    const strict = await ask(prompt, '\nDebe fallar el build cuando encuentra voseo?', defaults.strict)
+
+    console.log('')
+    return { preCommit, prePush, ci, scope, strict }
+  } finally {
+    prompt.close()
+  }
+}
+
+/**
+ * @param {string[]} [args]
+ * @returns {Promise<number>} exit code
+ */
+export async function runInit(args = []) {
   const root = projectRoot()
 
   if (!existsSync(resolve(root, '.git'))) {
@@ -70,46 +245,56 @@ export function runInit() {
     return 2
   }
 
+  const flags = parseInitArgs(args)
+  const defaults = {
+    preCommit: flags.preCommit ?? true,
+    prePush: flags.prePush ?? false,
+    ci: flags.ci ?? true,
+    scope: flags.scope ?? 'diff',
+    strict: flags.strict ?? false,
+  }
+
+  if (!['diff', 'all'].includes(defaults.scope)) {
+    console.error(`voseo-check init: --scope acepta "diff" o "all", no "${defaults.scope}"`)
+    return 2
+  }
+
+  const answers = flags.interactive ? await askAll(defaults) : defaults
+
   /** @type {string[]} */
   const done = []
   /** @type {string[]} */
   const skipped = []
 
-  writeIfMissing(root, WORKFLOW_PATH, WORKFLOW, done, skipped)
-
-  // El hook se agrega al pre-commit existente, no lo reemplaza.
-  const hookFull = resolve(root, HOOK_PATH)
-
-  if (existsSync(hookFull)) {
-    const current = readFileSync(hookFull, 'utf8')
-
-    if (current.includes('voseo-check')) {
-      skipped.push(`${HOOK_PATH} (ya lo invoca)`)
-    } else {
-      writeFileSync(hookFull, `${current.trimEnd()}\n\n${HOOK_LINE}\n`, 'utf8')
-      done.push(`${HOOK_PATH} (línea agregada)`)
-    }
-  } else {
-    mkdirSync(dirname(hookFull), { recursive: true })
-    writeFileSync(hookFull, `${HOOK_LINE}\n`, 'utf8')
-    chmodSync(hookFull, 0o755)
-    done.push(HOOK_PATH)
+  if (answers.ci) {
+    writeIfMissing(root, WORKFLOW_PATH, workflow({ strict: answers.strict }), done, skipped)
   }
+
+  if (answers.preCommit) {
+    addHook(root, PRE_COMMIT_PATH, hook({ scope: answers.scope, staged: true }), done, skipped)
+  }
+
+  if (answers.prePush) {
+    addHook(root, PRE_PUSH_PATH, hook({ scope: answers.scope, staged: false }), done, skipped)
+  }
+
+  if (answers.strict) saveStrict(root, done)
 
   for (const path of done) console.log(`  creado   ${path}`)
   for (const path of skipped) console.log(`  ya existe ${path}`)
 
-  if (!isHuskyInstalled(root)) {
+  if ((answers.preCommit || answers.prePush) && !isHuskyInstalled(root)) {
     console.log(
-      '\nAviso: husky no está instalado, así que git ignora .husky/pre-commit.' +
-        '\n  Para activarlo:  npx husky init' +
-        '\n  El job de CI funciona igual.',
+      '\nAviso: husky no está instalado, así que git ignora los hooks de .husky/.' +
+        '\n  Para activarlo:  npx husky init',
     )
   }
 
-  console.log('\nListo. El check avisa, no bloquea.')
-  console.log('\nConfiguración opcional, en package.json:')
-  console.log('  "voseo": { "ignore": ["docs/legacy/**"], "strict": true }')
+  console.log(
+    answers.strict
+      ? '\nListo. El check falla cuando encuentra voseo.'
+      : '\nListo. El check avisa, no bloquea.',
+  )
 
   return 0
 }
