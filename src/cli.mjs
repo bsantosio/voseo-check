@@ -13,7 +13,7 @@ import { fixFiles } from './fix.mjs'
 import { compileIgnore } from './ignore.mjs'
 import { runInit } from './init.mjs'
 import { report, reportJson } from './report.mjs'
-import { collectLines, detectMode, dirtyFiles, projectRoot } from './sources.mjs'
+import { collectLines, detectMode, projectRoot } from './sources.mjs'
 
 const HELP = `
 voseo-check — detecta voseo rioplatense en las líneas que agregas.
@@ -21,7 +21,7 @@ voseo-check — detecta voseo rioplatense en las líneas que agregas.
   npx voseo-check                  revisa lo que corresponda según el contexto
   npx voseo-check docs/            acota la revisión a una ruta
   npx voseo-check --all            audita el proyecto completo
-  npx voseo-check --fix            corrige lo que tenga reemplazo directo
+  npx voseo-check --all --fix      corrige lo que tenga reemplazo directo
   npx voseo-check init             instala hooks y CI (pregunta qué instalar)
 
 Modos (normalmente no hace falta elegirlos):
@@ -30,7 +30,7 @@ Modos (normalmente no hace falta elegirlos):
   --all                            todos los archivos, no solo el diff
 
 Opciones:
-  --fix                            reescribe los términos corregibles
+  --fix                            corrige lo corregible (solo junto a --all)
   --strict                         sale con código 1 si hay hallazgos
   --format <text|json>             formato de salida (default: text)
   --github                         emite anotaciones de GitHub Actions
@@ -118,7 +118,6 @@ function parseArgs(args) {
 
 /** Motivo de omisión → explicación y si exige atención del autor. */
 const SKIP_REASONS = {
-  dirty: 'tiene cambios sin indexar; indexalos o usa --all',
   symlink: 'es un enlace simbólico',
   hardlink: 'es un enlace duro y comparte contenido con otra ruta',
   outside: 'resuelve fuera del proyecto',
@@ -128,42 +127,24 @@ const SKIP_REASONS = {
 }
 
 /**
- * Aplica `--fix` y reporta.
- *
- * No indexa nada: qué entra al commit lo decide el autor. En modo diff corrige
- * solo las líneas seleccionadas; con `--all`, el archivo entero.
+ * Aplica `--fix` y reporta. Solo corre con `--all`, así que cada archivo se
+ * lee, se vuelve a analizar y se reescribe sobre los mismos bytes: no hay
+ * coordenadas de un diff que dereferenciar. No indexa nada.
  *
  * @param {import('./detect.mjs').Finding[]} findings
  * @param {{ config: any, selection: any, strict: boolean, format: string }} context
  * @returns {number} exit code
  */
 function runFix(findings, { config, selection, strict, format }) {
-  /** @type {Map<string, Set<number>> | string[]} */
-  let targets
-
-  if (selection.mode === 'all') {
-    targets = [...new Set(findings.map((finding) => finding.file))]
-  } else {
-    /** @type {Map<string, Set<number>>} */
-    const byFile = new Map()
-
-    for (const finding of findings) {
-      const lines = byFile.get(finding.file) ?? new Set()
-      lines.add(finding.line)
-      byFile.set(finding.file, lines)
-    }
-
-    targets = byFile
-  }
+  const targets = [...new Set(findings.map((finding) => finding.file))]
 
   const result = fixFiles(targets, {
     extraTerms: config.extraTerms,
     allow: config.allow,
     root: projectRoot(),
-    dirty: selection.mode === 'all' ? new Set() : dirtyFiles(selection.mode),
   })
 
-  const failed = result.skipped.filter((entry) => entry.reason !== 'dirty').length
+  const failed = result.skipped.length
   // Un archivo omitido conserva sus hallazgos: --fix no puede ablandar a --strict.
   const omitted = new Set(result.skipped.map((entry) => entry.file))
   const unreviewed = findings.filter((finding) => omitted.has(finding.file)).length
@@ -195,10 +176,6 @@ function runFix(findings, { config, selection, strict, format }) {
     console.log(`  ${outstanding} sin corregir: los reescribe el autor.`)
   }
 
-  if (result.changed.length > 0 && selection.mode !== 'all') {
-    console.log('\n  Revisa los cambios y agrégalos al índice cuando estés conforme.')
-  }
-
   return failed > 0 || (strict && outstanding > 0) ? 1 : 0
 }
 
@@ -221,6 +198,16 @@ function main() {
   }
 
   const flags = parseArgs(argv)
+
+  // Corregir a partir de un diff exige dereferenciar sus coordenadas contra el
+  // archivo en disco, y ambos describen momentos distintos.
+  if (flags.fix && flags.explicit?.mode !== 'all') {
+    console.error(
+      'voseo-check: --fix requiere --all — las coordenadas de un diff describen el índice o HEAD, no el disco.',
+    )
+    console.error('  Para corregir lo reportado: npx voseo-check --all --fix [ruta]')
+    process.exit(2)
+  }
 
   let config
   try {

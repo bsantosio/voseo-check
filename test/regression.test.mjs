@@ -90,15 +90,15 @@ describe('léxico rioplatense: se avisa, no se corrige', () => {
   })
 })
 
-describe('--fix respeta el alcance del modo', () => {
-  it('en modo diff no toca líneas preexistentes', () => {
+describe('--fix solo con --all', () => {
+  it('en modo diff no escribe nada', () => {
     const dir = repo({ 'doc.md': 'Vos podés verlo.\n' })
     write(dir, { 'doc.md': 'Vos podés verlo.\nTenés que mirarlo.\n' })
     execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' })
+    const before = readFileSync(join(dir, 'doc.md'), 'utf8')
 
-    cli(dir, ['--staged', '--fix'])
-
-    assert.equal(readFileSync(join(dir, 'doc.md'), 'utf8'), 'Vos podés verlo.\nTienes que mirarlo.\n')
+    assert.equal(cli(dir, ['--staged', '--fix']).code, 2)
+    assert.equal(readFileSync(join(dir, 'doc.md'), 'utf8'), before)
   })
 
   it('con --all corrige el archivo entero', () => {
@@ -247,11 +247,9 @@ describe('salida segura en GitHub Actions', () => {
 
 describe('ejecución desde un subdirectorio', () => {
   it('corrige el archivo aunque el cwd no sea la raíz', () => {
-    const dir = repo({ 'sub/x.md': 'x\n', 'docs/a.md': 'base\n' })
-    write(dir, { 'docs/a.md': 'base\nTenés que verlo.\n' })
-    execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' })
+    const dir = repo({ 'sub/x.md': 'x\n', 'docs/a.md': 'base\nTenés que verlo.\n' })
 
-    cli(join(dir, 'sub'), ['--staged', '--fix'])
+    cli(join(dir, 'sub'), ['--all', '--fix'])
 
     assert.equal(readFileSync(join(dir, 'docs/a.md'), 'utf8'), 'base\nTienes que verlo.\n')
   })
@@ -322,15 +320,12 @@ describe('base inalcanzable', () => {
 })
 
 describe('--fix deja el índice al autor', () => {
-  it('corrige el disco y avisa que hay que indexar', () => {
-    const dir = repo({ 'doc.md': 'base\n' })
-    write(dir, { 'doc.md': 'base\nTenés que verlo.\n' })
-    execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' })
+  it('corrige el disco y no toca el índice', () => {
+    const dir = repo({ 'doc.md': 'base\nTenés que verlo.\n' })
 
-    const { stdout } = cli(dir, ['--staged', '--fix'])
+    cli(dir, ['--all', '--fix'])
 
     assert.match(readFileSync(join(dir, 'doc.md'), 'utf8'), /Tienes que verlo/)
-    assert.match(stdout, /índice/i, 'debe recordar que falta indexar')
 
     const staged = execFileSync('git', ['show', ':doc.md'], { cwd: dir, encoding: 'utf8' })
     assert.match(staged, /Tenés/, 'indexar es decisión del autor')

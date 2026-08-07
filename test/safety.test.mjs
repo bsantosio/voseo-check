@@ -43,31 +43,23 @@ function cli(cwd, args = []) {
 const git = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' })
 
 describe('--fix nunca toca líneas que el usuario no cambió', () => {
-  it('se niega a corregir un archivo con cambios sin indexar', () => {
+  it('en modo diff no escribe, así que no hay línea que corromper', () => {
     const dir = repo({ 'guia.md': 'Cita: «vos querés la gloria»\nfin\n' })
-
-    // Se indexa una línea nueva...
     write(dir, { 'guia.md': 'Hoy tenés que revisar\nCita: «vos querés la gloria»\nfin\n' })
     git(dir, 'add', 'guia.md')
-    // ...y después se reordena el archivo sin indexar: las coordenadas del
-    // índice ya no describen el archivo en disco.
     write(dir, { 'guia.md': 'Cita: «vos querés la gloria»\nHoy tenés que revisar\nfin\n' })
+    const before = readFileSync(join(dir, 'guia.md'), 'utf8')
 
-    cli(dir, ['--staged', '--fix'])
-
-    const after = readFileSync(join(dir, 'guia.md'), 'utf8')
-    assert.match(after, /vos querés la gloria/, 'la cita preexistente debe quedar intacta')
+    assert.equal(cli(dir, ['--staged', '--fix']).code, 2)
+    assert.equal(readFileSync(join(dir, 'guia.md'), 'utf8'), before)
   })
 
   it('no indexa nada por su cuenta', () => {
-    const dir = repo({ 'doc.md': 'base\n' })
-    write(dir, { 'doc.md': 'base\nTenés que verlo.\n', 'otro.md': 'sin indexar\n' })
-    git(dir, 'add', 'doc.md')
+    const dir = repo({ 'doc.md': 'base\nTenés que verlo.\n' })
 
-    cli(dir, ['--staged', '--fix'])
+    cli(dir, ['--all', '--fix'])
 
-    const staged = git(dir, 'show', ':doc.md')
-    assert.match(staged, /Tenés/, 'el índice no lo toca nadie más que el autor')
+    assert.match(git(dir, 'show', ':doc.md'), /Tenés/, 'el índice lo maneja el autor')
     assert.match(readFileSync(join(dir, 'doc.md'), 'utf8'), /Tienes/, 'el disco sí se corrige')
   })
 })
@@ -183,7 +175,7 @@ describe('exclusiones: semántica de gitignore', () => {
 })
 
 describe('--fix en modo base', () => {
-  it('no corrige cuando el árbol difiere de HEAD', () => {
+  it('ni siquiera se intenta: es error de uso', () => {
     const dir = repo({ 'f.md': 'Base: vos querés algo\nsegunda\n' })
     execFileSync('git', ['checkout', '-qb', 'rama'], { cwd: dir })
     write(dir, { 'f.md': 'Base: vos querés algo\nsegunda\nvos sabés la respuesta\n' })

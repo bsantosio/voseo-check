@@ -28,12 +28,41 @@ export function isExcluded(path, isIgnoredByConfig = () => false) {
   return EXCLUDED_PATTERNS.some((pattern) => pattern.test(path)) || isIgnoredByConfig(path)
 }
 
+/** @type {string | null} */
+let cachedRoot = null
+
 /**
+ * Raíz del repositorio. Se calcula sin pasar por `git()` para no entrar en
+ * recursión, y se cachea porque no cambia durante la corrida.
+ * @returns {string}
+ */
+function resolveRoot() {
+  if (cachedRoot !== null) return cachedRoot
+
+  try {
+    cachedRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+  } catch {
+    cachedRoot = process.cwd()
+  }
+
+  return cachedRoot
+}
+
+/**
+ * Todo git corre desde la raíz: desde un subdirectorio, `ls-files` y `diff`
+ * solo verían ese subárbol y las rutas quedarían relativas al cwd.
  * @param {string[]} args
  * @returns {string}
  */
 function git(args) {
-  return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  return execFileSync('git', args, {
+    cwd: resolveRoot(),
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  })
 }
 
 /**
@@ -43,8 +72,7 @@ function git(args) {
  * @returns {string}
  */
 export function projectRoot() {
-  const top = tryGit(['rev-parse', '--show-toplevel'])
-  return top ? top.trim() : process.cwd()
+  return resolveRoot()
 }
 
 /**
@@ -55,6 +83,7 @@ export function projectRoot() {
 function tryGit(args) {
   try {
     return execFileSync('git', args, {
+      cwd: resolveRoot(),
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -113,37 +142,6 @@ function findDefaultBase() {
   }
 
   return null
-}
-
-/**
- * Archivos cuyo contenido en disco no coincide con las coordenadas del diff.
- * `--fix` no los toca: corregiría una línea distinta de la reportada.
- *
- * Qué comparar depende del modo:
- *
- *   staged — las líneas son del índice, así que sobra con `diff` (índice ↔ disco)
- *   base   — las líneas son de HEAD, así que hace falta `diff HEAD`
- *
- * @param {string} mode
- * @returns {Set<string>}
- */
-export function dirtyFiles(mode) {
-  const files = new Set()
-  const compare = mode === 'staged' ? ['diff', '--name-only', '-z'] : ['diff', '--name-only', '-z', 'HEAD']
-
-  const output = tryGit(compare)
-  for (const file of output ? output.split('\0') : []) {
-    if (file) files.add(file)
-  }
-
-  // `assume-unchanged` y `skip-worktree` hacen que git deje de comparar el
-  // archivo, así que su estado en disco es desconocido.
-  const flags = tryGit(['ls-files', '-v'])
-  for (const line of flags ? flags.split('\n') : []) {
-    if (/^[a-z]/.test(line)) files.add(line.slice(2))
-  }
-
-  return files
 }
 
 /**

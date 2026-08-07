@@ -49,10 +49,13 @@ npx voseo-check --all
 ### Corregir
 
 ```bash
-npx voseo-check --fix
+npx voseo-check --all --fix
+npx voseo-check --all --fix docs/
 ```
 
-Reescribe los términos con reemplazo directo (`tenés` → `tienes`) conservando mayúsculas, **solo en las líneas que el modo seleccionó**. Con `--all --fix` corrige el archivo entero.
+**`--fix` corrige solo junto a `--all`.** Reescribe los términos con reemplazo directo (`tenés` → `tienes`) en el archivo entero, conservando mayúsculas. En los modos de diff el comando solo reporta: las coordenadas de un diff describen el índice o HEAD, no tu disco, y corregir sobre eso puede tocar líneas que no escribiste. Para limpiar lo que un diff reportó, acota `--all --fix` a esa ruta.
+
+No indexa nada: qué entra al commit lo decide quien lo hace.
 
 No toca dos categorías, que cuenta aparte y deja para el autor:
 
@@ -155,7 +158,7 @@ Un ejemplo de voseo: "tenés". <!-- voseo-ok -->
 --staged            solo el índice
 --base <ref>        diff contra una referencia git
 --all               todos los archivos, no solo el diff
---fix               corrige lo que tenga reemplazo directo
+--fix               corrige lo corregible (solo junto a --all)
 --strict            sale con código 1 si hay hallazgos
 --format text|json  formato de salida
 --github            anotaciones de GitHub Actions

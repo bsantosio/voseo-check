@@ -2,12 +2,12 @@
  * `--fix`: reescribe en disco los hallazgos de `kind: 'term'`, conservando
  * mayúsculas. Los enclíticos y el léxico se cuentan como pendientes.
  *
- * Por defecto corrige solo las líneas que el modo seleccionó; con `--all`,
- * el archivo entero.
+ * Solo se invoca con `--all`: cada archivo se lee entero, se vuelve a analizar
+ * sobre esos bytes y se reescribe. No hay coordenadas de un diff en juego.
  *
- * Nunca escribe cuando no puede garantizar el resultado: si el archivo tiene
- * cambios sin indexar (las coordenadas del diff describirían otro contenido),
- * si no es UTF-8, o si la ruta sale del proyecto. Cada omisión lleva su motivo.
+ * Nunca escribe cuando no puede garantizar el resultado: si no es UTF-8, si la
+ * ruta sale del proyecto, o si comparte contenido con otra (enlace simbólico o
+ * duro). Cada omisión lleva su motivo.
  */
 
 import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -16,7 +16,7 @@ import { dirname, relative, resolve } from 'node:path'
 import { detectInText, ESCAPE_HATCH } from './detect.mjs'
 
 /**
- * @typedef {'dirty' | 'symlink' | 'hardlink' | 'outside' | 'unreadable' | 'not-utf8' | 'write-failed'} SkipReason
+ * @typedef {'symlink' | 'hardlink' | 'outside' | 'unreadable' | 'not-utf8' | 'write-failed'} SkipReason
  * @typedef {{ file: string, reason: SkipReason }} Skipped
  */
 
@@ -147,18 +147,12 @@ function isSymlink(path) {
 }
 
 /**
- * @param {Map<string, Set<number>> | string[]} targets archivos, o archivo → líneas
- * @param {{ extraTerms?: Map<string, string>, allow?: Set<string>, root?: string, dirty?: Set<string> }} [options]
+ * @param {string[]} files
+ * @param {{ extraTerms?: Map<string, string>, allow?: Set<string>, root?: string }} [options]
  * @returns {{ changed: string[], applied: number, pending: number, skipped: Skipped[] }}
  */
-export function fixFiles(targets, options = {}) {
-  /** @type {[string, Set<number> | undefined][]} */
-  const entries = Array.isArray(targets)
-    ? targets.map((file) => [file, undefined])
-    : [...targets.entries()]
-
+export function fixFiles(files, options = {}) {
   const root = options.root ?? process.cwd()
-  const dirty = options.dirty ?? new Set()
 
   /** @type {string[]} */
   const changed = []
@@ -167,14 +161,7 @@ export function fixFiles(targets, options = {}) {
   let applied = 0
   let pending = 0
 
-  for (const [file, lines] of entries) {
-    // Las coordenadas vienen del índice; con cambios sin indexar el archivo en
-    // disco es otro y se corregiría la línea equivocada.
-    if (lines && dirty.has(file)) {
-      skipped.push({ file, reason: 'dirty' })
-      continue
-    }
-
+  for (const file of files) {
     const full = resolve(root, file)
 
     if (isSymlink(full)) {
@@ -214,7 +201,7 @@ export function fixFiles(targets, options = {}) {
       continue
     }
 
-    const result = fixContent(original, { ...options, lines })
+    const result = fixContent(original, options)
     pending += result.pending
 
     if (result.content === original) continue
