@@ -42,49 +42,6 @@ function cli(cwd, args = []) {
 
 const git = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' })
 
-describe('--fix nunca toca líneas que el usuario no cambió', () => {
-  it('en modo diff no escribe, así que no hay línea que corromper', () => {
-    const dir = repo({ 'guia.md': 'Cita: «vos querés la gloria»\nfin\n' })
-    write(dir, { 'guia.md': 'Hoy tenés que revisar\nCita: «vos querés la gloria»\nfin\n' })
-    git(dir, 'add', 'guia.md')
-    write(dir, { 'guia.md': 'Cita: «vos querés la gloria»\nHoy tenés que revisar\nfin\n' })
-    const before = readFileSync(join(dir, 'guia.md'), 'utf8')
-
-    assert.equal(cli(dir, ['--staged', '--fix']).code, 2)
-    assert.equal(readFileSync(join(dir, 'guia.md'), 'utf8'), before)
-  })
-
-  it('no indexa nada por su cuenta', () => {
-    const dir = repo({ 'doc.md': 'base\nTenés que verlo.\n' })
-
-    cli(dir, ['--all', '--fix'])
-
-    assert.match(git(dir, 'show', ':doc.md'), /Tenés/, 'el índice lo maneja el autor')
-    assert.match(readFileSync(join(dir, 'doc.md'), 'utf8'), /Tienes/, 'el disco sí se corrige')
-  })
-})
-
-describe('--fix reporta la verdad', () => {
-  it('no cuenta como corregido lo que no pudo escribir', () => {
-    const dir = repo({ 'a.md': 'Tenés uno.\n', 'b.md': 'Tenés dos.\n' })
-    execFileSync('chmod', ['444', join(dir, 'b.md')])
-
-    const { stdout, code } = cli(dir, ['--all', '--fix', '--strict'])
-
-    assert.match(stdout, /1 corregido/, `no debe contar b.md: ${stdout}`)
-    assert.notEqual(code, 0, 'un fallo de escritura no puede salir 0 con --strict')
-  })
-
-  it('distingue por qué omitió cada archivo', () => {
-    const dir = repo({ 'a.md': 'Tenés uno.\n' })
-    execFileSync('chmod', ['444', join(dir, 'a.md')])
-
-    const { stdout } = cli(dir, ['--all', '--fix'])
-
-    assert.doesNotMatch(stdout, /codificación/, `no es un problema de encoding: ${stdout}`)
-  })
-})
-
 describe('detección sin puntos ciegos', () => {
   it('.gitattributes con -diff no apaga la revisión', () => {
     const dir = repo({ '.gitattributes': '*.md -diff\n', 'base.md': 'x\n' })
@@ -94,15 +51,12 @@ describe('detección sin puntos ciegos', () => {
     assert.equal(cli(dir, ['--staged', '--strict']).code, 1)
   })
 
-  it('corrige texto en NFD', () => {
+  it('detecta texto en NFD', () => {
     const dir = repo({ 'base.md': 'x\n' })
     writeFileSync(join(dir, 'doc.md'), 'Vos tenés razón.\n'.normalize('NFD'), 'utf8')
     git(dir, 'add', '-A')
 
-    cli(dir, ['--all', '--fix'])
-
-    const after = readFileSync(join(dir, 'doc.md'), 'utf8').normalize('NFC')
-    assert.match(after, /tienes/, 'debe corregir, no solo reportar')
+    assert.equal(cli(dir, ['--all', '--strict']).code, 1)
   })
 })
 
@@ -117,26 +71,6 @@ describe('exclusiones sin backtracking', () => {
     cli(dir, ['--all'])
 
     assert.ok(Date.now() - started < 5000, 'el matcher debe ser lineal')
-  })
-})
-
-describe('nunca escribe fuera del proyecto', () => {
-  it('ignora un archivo bajo un directorio enlazado', () => {
-    const outside = mkdtempSync(join(tmpdir(), 'voseo-outside-'))
-    writeFileSync(join(outside, 'target.md'), 'Vos tenés razón.\n', 'utf8')
-
-    const dir = repo({ 'base.md': 'x\n' })
-    execFileSync('ln', ['-s', outside, join(dir, 'enlace')])
-    git(dir, 'add', '-A')
-    git(dir, 'commit', '-qm', 'link')
-
-    cli(dir, ['--all', '--fix'])
-
-    assert.equal(
-      readFileSync(join(outside, 'target.md'), 'utf8'),
-      'Vos tenés razón.\n',
-      'el archivo de afuera no se toca',
-    )
   })
 })
 
@@ -171,39 +105,6 @@ describe('exclusiones: semántica de gitignore', () => {
     })
 
     assert.equal(cli(dir, ['--all', '--strict']).code, 0, 'generado/ debe quedar excluido')
-  })
-})
-
-describe('--fix en modo base', () => {
-  it('ni siquiera se intenta: es error de uso', () => {
-    const dir = repo({ 'f.md': 'Base: vos querés algo\nsegunda\n' })
-    execFileSync('git', ['checkout', '-qb', 'rama'], { cwd: dir })
-    write(dir, { 'f.md': 'Base: vos querés algo\nsegunda\nvos sabés la respuesta\n' })
-    git(dir, 'add', '-A')
-    git(dir, 'commit', '-qm', 'nuevo')
-    // Ahora se indexa una línea al principio: las coordenadas de HEAD ya no valen.
-    write(dir, { 'f.md': 'nueva\nBase: vos querés algo\nsegunda\nvos sabés la respuesta\n' })
-    git(dir, 'add', 'f.md')
-
-    cli(dir, ['--base', 'master', '--fix'])
-
-    assert.match(
-      readFileSync(join(dir, 'f.md'), 'utf8'),
-      /Base: vos querés algo/,
-      'la línea de la base no se toca',
-    )
-  })
-})
-
-describe('--strict no se ablanda al agregar --fix', () => {
-  it('sale 1 si quedaron hallazgos sin revisar por estar sin indexar', () => {
-    const dir = repo({ 'doc.md': 'base\n' })
-    write(dir, { 'doc.md': 'base\nTenés que verlo.\n' })
-    git(dir, 'add', 'doc.md')
-    write(dir, { 'doc.md': 'base\nTenés que verlo.\nsin indexar\n' })
-
-    const conFix = cli(dir, ['--staged', '--strict', '--fix']).code
-    assert.notEqual(conFix, 0, '--fix no puede tragarse el hallazgo')
   })
 })
 

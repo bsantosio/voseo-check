@@ -9,7 +9,6 @@ import process from 'node:process'
 
 import { loadConfig } from './config.mjs'
 import { detectInLines } from './detect.mjs'
-import { fixFiles } from './fix.mjs'
 import { compileIgnore } from './ignore.mjs'
 import { runInit } from './init.mjs'
 import { report, reportJson } from './report.mjs'
@@ -21,7 +20,6 @@ voseo-check — detecta voseo rioplatense en las líneas que agregas.
   npx voseo-check                  revisa lo que corresponda según el contexto
   npx voseo-check docs/            acota la revisión a una ruta
   npx voseo-check --all            audita el proyecto completo
-  npx voseo-check --all --fix      corrige lo que tenga reemplazo directo
   npx voseo-check init             instala hooks y CI (pregunta qué instalar)
 
 Modos (normalmente no hace falta elegirlos):
@@ -30,7 +28,6 @@ Modos (normalmente no hace falta elegirlos):
   --all                            todos los archivos, no solo el diff
 
 Opciones:
-  --fix                            corrige lo corregible (solo junto a --all)
   --strict                         sale con código 1 si hay hallazgos
   --format <text|json>             formato de salida (default: text)
   --github                         emite anotaciones de GitHub Actions
@@ -60,7 +57,7 @@ function parseArgs(args) {
     process.exit(0)
   }
 
-  const flags = new Set(['--all', '--staged', '--fix', '--strict', '--github', '--quiet'])
+  const flags = new Set(['--all', '--staged', '--strict', '--github', '--quiet'])
   const valued = new Set(['--base', '--format'])
 
   const paths = []
@@ -109,84 +106,10 @@ function parseArgs(args) {
     explicit,
     paths,
     format,
-    fix: args.includes('--fix'),
     strict: args.includes('--strict'),
     github: args.includes('--github'),
     quiet: args.includes('--quiet'),
   }
-}
-
-/** Motivo de omisión → explicación y si exige atención del autor. */
-const SKIP_REASONS = {
-  symlink: 'es un enlace simbólico',
-  hardlink: 'es un enlace duro y comparte contenido con otra ruta',
-  outside: 'resuelve fuera del proyecto',
-  unreadable: 'no se pudo leer',
-  'not-utf8': 'no es UTF-8 y reescribirlo alteraría su codificación',
-  'write-failed': 'no se pudo escribir',
-}
-
-/**
- * Aplica `--fix` y reporta. Solo corre con `--all`, así que cada archivo se
- * lee, se vuelve a analizar y se reescribe sobre los mismos bytes: no hay
- * coordenadas de un diff que dereferenciar. No indexa nada.
- *
- * @param {import('./detect.mjs').Finding[]} findings
- * @param {{ config: any, selection: any, strict: boolean, format: string }} context
- * @returns {number} exit code
- */
-function runFix(findings, { config, selection, strict, format }) {
-  const targets = [...new Set(findings.map((finding) => finding.file))]
-
-  const result = fixFiles(targets, {
-    extraTerms: config.extraTerms,
-    allow: config.allow,
-    root: projectRoot(),
-  })
-
-  const failed = result.skipped.length
-  // Un archivo omitido conserva sus hallazgos: --fix no puede ablandar a --strict.
-  const omitted = new Set(result.skipped.map((entry) => entry.file))
-  const unreviewed = findings.filter((finding) => omitted.has(finding.file)).length
-  const outstanding = result.pending + unreviewed
-
-  if (format === 'json') {
-    console.log(
-      JSON.stringify(
-        {
-          applied: result.applied,
-          changed: result.changed,
-          pending: outstanding,
-          skipped: result.skipped,
-        },
-        null,
-        2,
-      ),
-    )
-    return failed > 0 || (strict && outstanding > 0) ? 1 : 0
-  }
-
-  console.log(`voseo-check: ${result.applied} corregido(s) en ${result.changed.length} archivo(s).`)
-
-  for (const { file, reason } of result.skipped) {
-    console.log(`  omitido ${neutralizePath(file)}: ${SKIP_REASONS[reason] ?? reason}`)
-  }
-
-  if (outstanding > 0) {
-    console.log(`  ${outstanding} sin corregir: los reescribe el autor.`)
-  }
-
-  return failed > 0 || (strict && outstanding > 0) ? 1 : 0
-}
-
-/**
- * Una ruta llega desde el repositorio, así que puede traer un `::` que GitHub
- * Actions interpretaría como comando de workflow.
- * @param {string} value
- * @returns {string}
- */
-function neutralizePath(value) {
-  return value.replace(/::/g, ': :').replace(/[\r\n]+/g, ' ')
 }
 
 function main() {
@@ -198,16 +121,6 @@ function main() {
   }
 
   const flags = parseArgs(argv)
-
-  // Corregir a partir de un diff exige dereferenciar sus coordenadas contra el
-  // archivo en disco, y ambos describen momentos distintos.
-  if (flags.fix && flags.explicit?.mode !== 'all') {
-    console.error(
-      'voseo-check: --fix requiere --all — las coordenadas de un diff describen el índice o HEAD, no el disco.',
-    )
-    console.error('  Para corregir lo reportado: npx voseo-check --all --fix [ruta]')
-    process.exit(2)
-  }
 
   let config
   try {
@@ -244,10 +157,6 @@ function main() {
   const findings = detectInLines(lines, { extraTerms: config.extraTerms }).filter(
     (finding) => !config.allow.has(finding.term.toLowerCase()),
   )
-
-  if (flags.fix) {
-    process.exit(runFix(findings, { config, selection, strict, format: flags.format }))
-  }
 
   if (flags.format === 'json') {
     process.exit(reportJson(findings, { strict, selection }))

@@ -2,6 +2,8 @@
 
 Detecta voseo rioplatense en las líneas que agregas. Sin configuración, sin dependencias, sin archivos nuevos en la raíz.
 
+**Solo reporta.** No reescribe tus archivos: la corrección la decide quien escribió el texto.
+
 ```
 ⚠️ 2 posible(s) voseo(s) argentino(s):
 
@@ -10,7 +12,6 @@ Detecta voseo rioplatense en las líneas que agregas. Sin configuración, sin de
   docs/guia.md:1  «hacelo» → tuteo de «haz» + «lo»
     Si tenés dudas, hacelo igual.
 
-  1 de 2 se corrigen con --fix.
 ```
 
 ## Uso
@@ -45,24 +46,6 @@ Funciona **sin git**: sobre una carpeta cualquiera recorre el filesystem.
 ```bash
 npx voseo-check --all
 ```
-
-### Corregir
-
-```bash
-npx voseo-check --all --fix
-npx voseo-check --all --fix docs/
-```
-
-**`--fix` corrige solo junto a `--all`.** Reescribe los términos con reemplazo directo (`tenés` → `tienes`) en el archivo entero, conservando mayúsculas. En los modos de diff el comando solo reporta: las coordenadas de un diff describen el índice o HEAD, no tu disco, y corregir sobre eso puede tocar líneas que no escribiste. Para limpiar lo que un diff reportó, acota `--all --fix` a esa ruta.
-
-No indexa nada: qué entra al commit lo decide quien lo hace.
-
-No toca dos categorías, que cuenta aparte y deja para el autor:
-
-- **enclíticos** — `hacelo` es `hazlo`, no `hácelo`: depende del irregular.
-- **léxico** (`che`, `boludo`, `quilombo`) — la sugerencia es una indicación de reescritura, no un reemplazo.
-
-Tampoco reescribe archivos que no sean UTF-8, ni sigue symlinks.
 
 ## Integración
 
@@ -158,7 +141,6 @@ Un ejemplo de voseo: "tenés". <!-- voseo-ok -->
 --staged            solo el índice
 --base <ref>        diff contra una referencia git
 --all               todos los archivos, no solo el diff
---fix               corrige lo corregible (solo junto a --all)
 --strict            sale con código 1 si hay hallazgos
 --format text|json  formato de salida
 --github            anotaciones de GitHub Actions
@@ -171,7 +153,6 @@ Un ejemplo de voseo: "tenés". <!-- voseo-ok -->
 {
   "mode": "all",
   "count": 1,
-  "fixable": 0,
   "findings": [
     { "file": "docs/guia.md", "line": 1, "term": "hacelo",
       "fix": "tuteo de «haz» + «lo»", "kind": "clitic", "snippet": "..." }
@@ -199,14 +180,15 @@ Si algo se te cuela o sobra, `terms` y `allow` están para eso.
 ## API
 
 ```js
-import { detectInText, fixContent } from 'voseo-check'
+import { detectInText } from 'voseo-check'
 
 detectInText('tenés que verlo')
 // → [{ term: 'tenés', fix: 'tienes', kind: 'term' }]
-
-fixContent('tenés que verlo').content
-// → 'tienes que verlo'
 ```
+
+`kind` distingue qué tipo de reescritura pide cada hallazgo: `term` tiene un
+reemplazo directo, `clitic` depende del verbo irregular (`hacelo` es `hazlo`,
+no `hácelo`) y `advice` es una indicación, no un reemplazo.
 
 ## Licencia
 

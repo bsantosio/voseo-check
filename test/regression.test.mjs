@@ -11,7 +11,6 @@ import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { detectInText } from '../src/detect.mjs'
-import { fixContent } from '../src/fix.mjs'
 import { collectAddedLines } from '../src/sources.mjs'
 
 const CLI = fileURLToPath(new URL('../src/cli.mjs', import.meta.url))
@@ -62,88 +61,6 @@ function cli(cwd, args = []) {
     return { stdout: `${error.stdout ?? ''}${error.stderr ?? ''}`, code: error.status }
   }
 }
-
-describe('léxico rioplatense: se avisa, no se corrige', () => {
-  it('no reescribe «che» con el texto de la sugerencia', () => {
-    const { content, applied } = fixContent('Che, no seas boludo.')
-
-    assert.equal(content, 'Che, no seas boludo.')
-    assert.equal(applied, 0)
-  })
-
-  it('sigue reportándolos', () => {
-    const hits = detectInText('Che, el laburo.')
-
-    assert.equal(hits.length, 2)
-  })
-
-  it('los marca como no corregibles', () => {
-    for (const hit of detectInText('Che, no seas boludo, qué quilombo, dame la guita.')) {
-      assert.notEqual(hit.kind, 'term', `«${hit.term}» no debería ser auto-corregible`)
-    }
-  })
-
-  it('el verbo voseante sí se corrige aunque comparta línea con léxico', () => {
-    const { content } = fixContent('Che, tenés razón.')
-
-    assert.equal(content, 'Che, tienes razón.')
-  })
-})
-
-describe('--fix solo con --all', () => {
-  it('en modo diff no escribe nada', () => {
-    const dir = repo({ 'doc.md': 'Vos podés verlo.\n' })
-    write(dir, { 'doc.md': 'Vos podés verlo.\nTenés que mirarlo.\n' })
-    execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' })
-    const before = readFileSync(join(dir, 'doc.md'), 'utf8')
-
-    assert.equal(cli(dir, ['--staged', '--fix']).code, 2)
-    assert.equal(readFileSync(join(dir, 'doc.md'), 'utf8'), before)
-  })
-
-  it('con --all corrige el archivo entero', () => {
-    const dir = repo({ 'doc.md': 'Vos podés verlo.\nTenés que mirarlo.\n' })
-
-    cli(dir, ['--all', '--fix'])
-
-    assert.equal(readFileSync(join(dir, 'doc.md'), 'utf8'), 'Vos puedes verlo.\nTienes que mirarlo.\n')
-  })
-})
-
-describe('--fix: códigos de salida y formato', () => {
-  it('con --strict sale 1 si quedan hallazgos sin corregir', () => {
-    const dir = repo({ 'doc.md': 'Hacelo y decile.\n' })
-
-    assert.equal(cli(dir, ['--all', '--fix', '--strict']).code, 1)
-  })
-
-  it('con --strict sale 0 si no quedó nada pendiente', () => {
-    const dir = repo({ 'doc.md': 'Tenés que verlo.\n' })
-
-    assert.equal(cli(dir, ['--all', '--fix', '--strict']).code, 0)
-  })
-
-  it('con --format json emite JSON parseable', () => {
-    const dir = repo({ 'doc.md': 'Tenés que verlo.\n' })
-    const { stdout } = cli(dir, ['--all', '--fix', '--format', 'json'])
-
-    assert.doesNotThrow(() => JSON.parse(stdout))
-  })
-})
-
-describe('--fix no destruye la codificación', () => {
-  it('deja intacto un archivo que no es UTF-8', () => {
-    const dir = repo({ 'base.md': 'x\n' })
-    const latin1 = Buffer.from('Tenés que ver el año.\n', 'latin1')
-    writeFileSync(join(dir, 'legacy.md'), latin1)
-    execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' })
-
-    cli(dir, ['--all', '--fix'])
-
-    const after = readFileSync(join(dir, 'legacy.md'))
-    assert.ok(!after.includes(Buffer.from([0xef, 0xbf, 0xbd])), 'no debe introducir U+FFFD')
-  })
-})
 
 describe('parser de diff', () => {
   it('no confunde una línea de contenido «++ » con un encabezado', () => {
@@ -246,12 +163,14 @@ describe('salida segura en GitHub Actions', () => {
 })
 
 describe('ejecución desde un subdirectorio', () => {
-  it('corrige el archivo aunque el cwd no sea la raíz', () => {
+  it('revisa el proyecto entero aunque el cwd no sea la raíz', () => {
     const dir = repo({ 'sub/x.md': 'x\n', 'docs/a.md': 'base\nTenés que verlo.\n' })
 
-    cli(join(dir, 'sub'), ['--all', '--fix'])
+    const { stdout } = cli(join(dir, 'sub'), ['--all', '--format', 'json'])
+    const { findings } = JSON.parse(stdout)
 
-    assert.equal(readFileSync(join(dir, 'docs/a.md'), 'utf8'), 'base\nTienes que verlo.\n')
+    assert.equal(findings.length, 1)
+    assert.equal(findings[0].file, 'docs/a.md')
   })
 
   it('encuentra la configuración de la raíz', () => {
@@ -316,19 +235,6 @@ describe('base inalcanzable', () => {
 
     assert.equal(code, 2)
     assert.match(stdout, /fetch-depth|no se encontró|no existe/i, `salida: ${stdout}`)
-  })
-})
-
-describe('--fix deja el índice al autor', () => {
-  it('corrige el disco y no toca el índice', () => {
-    const dir = repo({ 'doc.md': 'base\nTenés que verlo.\n' })
-
-    cli(dir, ['--all', '--fix'])
-
-    assert.match(readFileSync(join(dir, 'doc.md'), 'utf8'), /Tienes que verlo/)
-
-    const staged = execFileSync('git', ['show', ':doc.md'], { cwd: dir, encoding: 'utf8' })
-    assert.match(staged, /Tenés/, 'indexar es decisión del autor')
   })
 })
 

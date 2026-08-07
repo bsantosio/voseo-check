@@ -59,14 +59,6 @@ export function report(findings, { strict, github, quiet, mode }) {
     }
   }
 
-  const fixable = findings.filter((finding) => finding.kind === 'term').length
-
-  if (fixable > 0) {
-    console.log(`\n  ${fixable} de ${findings.length} se corrigen con --fix.`)
-  } else {
-    console.log('\n  Ninguno se corrige solo: requieren reescritura del autor.')
-  }
-
   console.log(
     '\n  Variedad objetivo: español neutro, tuteo.' +
       '\n  Falso positivo? Agrégalo a "allow" en la configuración,' +
@@ -90,7 +82,6 @@ export function reportJson(findings, { strict, selection }) {
         base: selection.base ?? null,
         paths: selection.paths ?? [],
         count: findings.length,
-        fixable: findings.filter((finding) => finding.kind === 'term').length,
         findings,
       },
       null,
