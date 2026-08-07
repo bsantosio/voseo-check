@@ -135,3 +135,55 @@ describe('init interactivo', () => {
     assert.ok(existsSync(join(dir, '.github/workflows/voseo.yml')), 'default sí')
   })
 })
+
+describe('el hook usa el gestor de paquetes del repo', () => {
+  /**
+   * @param {string} lockfile
+   * @param {string[]} [args]
+   * @returns {string} contenido del hook
+   */
+  function hookWith(lockfile, args = []) {
+    const dir = repo()
+    if (lockfile) writeFileSync(join(dir, lockfile), '', 'utf8')
+    init(dir, args)
+    return readFileSync(join(dir, '.husky/pre-commit'), 'utf8')
+  }
+
+  it('usa pnpm dlx con pnpm-lock.yaml', () => {
+    assert.match(hookWith('pnpm-lock.yaml'), /pnpm dlx voseo-check/)
+  })
+
+  it('usa yarn dlx con yarn.lock', () => {
+    assert.match(hookWith('yarn.lock'), /yarn dlx voseo-check/)
+  })
+
+  it('usa bunx con bun.lock', () => {
+    assert.match(hookWith('bun.lock'), /bunx voseo-check/)
+  })
+
+  it('usa npx con package-lock.json', () => {
+    assert.match(hookWith('package-lock.json'), /npx --yes voseo-check/)
+  })
+
+  it('sin lockfile cae a npx', () => {
+    assert.match(hookWith(''), /npx --yes voseo-check/)
+  })
+
+  it('prefiere packageManager sobre el lockfile', () => {
+    const dir = repo()
+    writeFileSync(join(dir, 'package-lock.json'), '', 'utf8')
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ name: 'x', packageManager: 'pnpm@9.0.0' }),
+      'utf8',
+    )
+    init(dir)
+
+    assert.match(readFileSync(join(dir, '.husky/pre-commit'), 'utf8'), /pnpm dlx/)
+  })
+
+  it('el pre-push también lo respeta', () => {
+    const hook = hookWith('pnpm-lock.yaml', ['--pre-push'])
+    assert.match(hook, /pnpm dlx/)
+  })
+})

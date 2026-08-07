@@ -70,7 +70,7 @@ Qué abarca la revisión?
 Debe fallar el build cuando encuentra voseo? [s/N]
 ```
 
-Es idempotente: no pisa lo que ya exista, y agrega su línea a un hook existente sin reemplazarlo.
+Es idempotente: no pisa lo que ya exista, y agrega su línea a un hook existente sin reemplazarlo. El hook usa el gestor del repo — `pnpm dlx`, `yarn dlx`, `bunx` o `npx`— según `packageManager` o el lockfile.
 
 Sin terminal —CI, scripts— no pregunta: aplica los defaults, o las banderas.
 
@@ -108,7 +108,7 @@ Sin la action, equivalente:
 ### En el hook
 
 ```bash
-npx --yes voseo-check --staged --quiet || true
+pnpm dlx voseo-check --staged --quiet || true   # o npx --yes / yarn dlx / bunx
 ```
 
 ## Configuración

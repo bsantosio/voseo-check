@@ -40,14 +40,61 @@ jobs:
 }
 
 /**
- * El hook avisa y nunca frena el commit: `--strict` vive en la configuración,
- * para que la decisión de bloquear se tome en un solo lugar.
- * @param {{ scope: string, staged: boolean }} options
+ * Cómo ejecuta cada gestor un binario que no está instalado.
+ * @type {Record<string, string>}
+ */
+const RUNNERS = {
+  pnpm: 'pnpm dlx',
+  yarn: 'yarn dlx',
+  bun: 'bunx',
+  npm: 'npx --yes',
+}
+
+/**
+ * Gestor de paquetes del repo. `packageManager` en package.json es la
+ * declaración explícita y gana; si no está, lo dice el lockfile.
+ * @param {string} root
  * @returns {string}
  */
-function hook({ scope, staged }) {
-  const args = scope === 'all' ? '--all' : staged ? '--staged' : ''
-  return `npx --yes voseo-check ${args} --quiet || true\n`.replace('  ', ' ')
+function detectRunner(root) {
+  const packagePath = resolve(root, 'package.json')
+
+  if (existsSync(packagePath)) {
+    try {
+      const declared = JSON.parse(readFileSync(packagePath, 'utf8')).packageManager
+      const name = typeof declared === 'string' ? declared.split('@')[0] : ''
+      if (name in RUNNERS) return RUNNERS[name]
+    } catch {
+      /* package.json ilegible: decide el lockfile */
+    }
+  }
+
+  const lockfiles = [
+    ['pnpm-lock.yaml', 'pnpm'],
+    ['yarn.lock', 'yarn'],
+    ['bun.lock', 'bun'],
+    ['bun.lockb', 'bun'],
+  ]
+
+  for (const [lockfile, name] of lockfiles) {
+    if (existsSync(resolve(root, lockfile))) return RUNNERS[name]
+  }
+
+  return RUNNERS.npm
+}
+
+/**
+ * El hook avisa y nunca frena el commit: `--strict` vive en la configuración,
+ * para que la decisión de bloquear se tome en un solo lugar.
+ * @param {{ scope: string, staged: boolean, runner: string }} options
+ * @returns {string}
+ */
+function hook({ scope, staged, runner }) {
+  const args = [scope === 'all' ? '--all' : staged ? '--staged' : '', '--quiet']
+    .filter(Boolean)
+    .join(' ')
+
+  return `${runner} voseo-check ${args} || true\n`
 }
 
 /**
@@ -312,12 +359,16 @@ export async function runInit(args = []) {
     writeIfMissing(root, WORKFLOW_PATH, workflow({ strict: answers.strict }), done, skipped, failed)
   }
 
+  const runner = detectRunner(root)
+
   if (answers.preCommit) {
-    addHook(root, PRE_COMMIT_PATH, hook({ scope: answers.scope, staged: true }), done, skipped, failed)
+    const line = hook({ scope: answers.scope, staged: true, runner })
+    addHook(root, PRE_COMMIT_PATH, line, done, skipped, failed)
   }
 
   if (answers.prePush) {
-    addHook(root, PRE_PUSH_PATH, hook({ scope: answers.scope, staged: false }), done, skipped, failed)
+    const line = hook({ scope: answers.scope, staged: false, runner })
+    addHook(root, PRE_PUSH_PATH, line, done, skipped, failed)
   }
 
   /** @type {string[]} */
