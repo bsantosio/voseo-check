@@ -1,11 +1,11 @@
 {
-  "// nota": "El proyecto es JavaScript. tsc solo verifica el JSDoc y emite los .d.mts; no hay build de runtime.",
+  "// nota": "El proyecto es JavaScript. tsc solo verifica el JSDoc y emite las declaraciones a types/; no hay build de runtime. Emitir junto al fuente hace que tsc tome sus propias salidas como entradas (TS5055) en la segunda corrida.",
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
     "declaration": true,
     "emitDeclarationOnly": true,
-    "outDir": "src",
+    "outDir": "types",
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "target": "es2022",
@@ -18,5 +18,5 @@
     "types": ["node"]
   },
   "include": ["src/**/*.mjs"],
-  "exclude": ["src/**/*.d.mts"]
+  "exclude": ["types"]
 }

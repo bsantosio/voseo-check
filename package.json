@@ -28,16 +28,17 @@
   "main": "src/index.mjs",
   "exports": {
     ".": {
-      "types": "./src/index.d.mts",
+      "types": "./types/index.d.mts",
       "default": "./src/index.mjs"
     },
     "./terms": {
-      "types": "./src/terms.d.mts",
+      "types": "./types/terms.d.mts",
       "default": "./src/terms.mjs"
     }
   },
   "files": [
     "src",
+    "types",
     "action.yml",
     "README.md",
     "LICENSE"
@@ -66,5 +67,5 @@
     "@types/node": "^22.20.1",
     "typescript": "^5.9.3"
   },
-  "types": "src/index.d.mts"
+  "types": "types/index.d.mts"
 }
