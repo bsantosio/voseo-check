@@ -12,7 +12,7 @@ import { detectInLines } from './detect.mjs'
 import { compileIgnore } from './ignore.mjs'
 import { runInit } from './init.mjs'
 import { report, reportJson } from './report.mjs'
-import { collectLines, detectMode, projectRoot } from './sources.mjs'
+import { collectLines, detectMode, projectRoot, unmergedFiles } from './sources.mjs'
 
 const HELP = `
 voseo-check — detecta voseo rioplatense en las líneas que agregas.
@@ -158,15 +158,18 @@ function main() {
     (finding) => !config.allow.has(finding.term.toLowerCase()),
   )
 
+  // En los modos de diff, un merge sin resolver deja archivos fuera del diff.
+  const unmerged = selection.mode === 'all' ? [] : unmergedFiles()
+
   if (flags.format === 'json') {
-    process.exit(reportJson(findings, { strict, selection }))
+    process.exit(reportJson(findings, { strict, selection, unmerged }))
   }
 
   if (!flags.quiet && !flags.explicit) {
     console.log(`voseo-check: ${selection.reason}`)
   }
 
-  process.exit(report(findings, { ...flags, strict, mode: selection.mode }))
+  process.exit(report(findings, { ...flags, strict, mode: selection.mode, unmerged }))
 }
 
 main()

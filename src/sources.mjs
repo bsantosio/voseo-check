@@ -161,6 +161,16 @@ export class BaseNotReachableError extends Error {
 }
 
 /**
+ * Archivos con un merge sin resolver. Git los deja fuera del diff, así que en
+ * los modos de diff no se revisan: informarlo evita afirmar que están limpios.
+ * @returns {string[]}
+ */
+export function unmergedFiles() {
+  const output = tryGit(['diff', '--name-only', '--diff-filter=U', '-z'])
+  return output ? [...new Set(output.split('\0').filter(Boolean))] : []
+}
+
+/**
  * Diff del modo pedido. `--unified=0` evita que las líneas de contexto se
  * cuenten como añadidas.
  * @param {{ mode: string, base?: string }} options

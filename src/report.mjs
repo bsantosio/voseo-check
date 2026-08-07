@@ -30,15 +30,23 @@ function escapeProperty(value) {
 
 /**
  * @param {import('./detect.mjs').Finding[]} findings
- * @param {{ strict: boolean, github: boolean, quiet: boolean, mode: string }} options
+ * @param {{ strict: boolean, github: boolean, quiet: boolean, mode: string, unmerged?: string[] }} options
  * @returns {number} exit code
  */
-export function report(findings, { strict, github, quiet, mode }) {
+export function report(findings, { strict, github, quiet, mode, unmerged = [] }) {
   const scope = mode === 'all' ? 'el repositorio' : 'las líneas añadidas'
 
+  if (unmerged.length > 0) {
+    console.log(
+      `⚠️  ${unmerged.length} archivo(s) con conflicto de merge sin resolver quedaron sin revisar:`,
+    )
+    for (const file of unmerged) console.log(`     ${file}`)
+    console.log('   Resuelve el merge y vuelve a correr la revisión.\n')
+  }
+
   if (findings.length === 0) {
-    if (!quiet) console.log(`✅ Sin voseo argentino en ${scope}.`)
-    return 0
+    if (!quiet && unmerged.length === 0) console.log(`✅ Sin voseo argentino en ${scope}.`)
+    return strict && unmerged.length > 0 ? 1 : 0
   }
 
   const severity = strict ? 'error' : 'warning'
@@ -71,10 +79,10 @@ export function report(findings, { strict, github, quiet, mode }) {
 /**
  * Salida en JSON.
  * @param {import('./detect.mjs').Finding[]} findings
- * @param {{ strict: boolean, selection: { mode: string, base?: string, paths?: string[] } }} options
+ * @param {{ strict: boolean, selection: { mode: string, base?: string, paths?: string[] }, unmerged?: string[] }} options
  * @returns {number} exit code
  */
-export function reportJson(findings, { strict, selection }) {
+export function reportJson(findings, { strict, selection, unmerged = [] }) {
   console.log(
     JSON.stringify(
       {
@@ -82,6 +90,7 @@ export function reportJson(findings, { strict, selection }) {
         base: selection.base ?? null,
         paths: selection.paths ?? [],
         count: findings.length,
+        unmerged,
         findings,
       },
       null,
@@ -89,5 +98,5 @@ export function reportJson(findings, { strict, selection }) {
     ),
   )
 
-  return strict && findings.length > 0 ? 1 : 0
+  return strict && (findings.length > 0 || unmerged.length > 0) ? 1 : 0
 }

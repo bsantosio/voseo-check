@@ -29,6 +29,8 @@ Sin argumentos elige el modo solo:
 | Rama con base detectable | el diff contra `origin/HEAD`, `develop`, `main` o `master` |
 | Nada de lo anterior | todos los archivos |
 
+Con un merge sin resolver, git deja los archivos en conflicto fuera del diff: la revisión lo avisa y no los da por limpios.
+
 **Por defecto solo mira líneas añadidas.** Un repo con voseo previo arrancaría en rojo y nadie volvería a mirarlo; revisando lo que entra, el problema se drena commit a commit.
 
 ### Acotar a una ruta
@@ -94,6 +96,8 @@ npx voseo-check init --pre-push --scope all --strict --yes
 ```
 
 `fetch-depth: 0` hace falta para que exista la rama base con la que comparar. Para que falle el build en vez de avisar, `with: { strict: "true" }`.
+
+**Qué garantiza un check verde.** La configuración se lee del árbol que se está revisando, así que un pull request puede ampliar su propio `ignore` o `allow` y pasar limpio. Es la misma propiedad que tienen eslint o prettier, y no se puede cerrar sin dejar de leer la configuración del repositorio: si te importa, revisa los cambios a `package.json` como revisas cualquier otro. Y usa `pull_request`, nunca `pull_request_target`: con ese evento el código del fork correría con permisos de escritura y acceso a los secrets.
 
 Sin la action, equivalente:
 
