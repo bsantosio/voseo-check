@@ -88,10 +88,14 @@ function addHook(root, path, line, done, skipped, failed) {
   const full = resolve(root, path)
 
   // Escribir a través de un enlace modificaría un hook compartido fuera del
-  // proyecto.
-  if (existsSync(full) && lstatSync(full).isSymbolicLink()) {
-    failed.push(`${path}: es un enlace simbólico`)
-    return
+  // proyecto. `existsSync` sigue el enlace, así que uno roto lo esquivaría.
+  try {
+    if (lstatSync(full).isSymbolicLink()) {
+      failed.push(`${path}: es un enlace simbólico`)
+      return
+    }
+  } catch {
+    /* no existe: se crea más abajo */
   }
 
   try {
@@ -110,8 +114,9 @@ function addHook(root, path, line, done, skipped, failed) {
       return
     }
 
-    // Una línea después de `exec` nunca se ejecuta.
-    if (/^\s*exec\s/m.test(current)) {
+    // Una línea después de `exec <programa>` nunca se ejecuta. `exec` con solo
+    // redirecciones (`exec < /dev/tty`, el patrón de husky) no reemplaza nada.
+    if (/^\s*exec\s+[^<>\s]/m.test(current)) {
       failed.push(`${path}: contiene un \`exec\`; agrega la línea a mano antes de él:\n    ${line.trim()}`)
       return
     }
@@ -143,14 +148,13 @@ function isHuskyInstalled(root) {
  * @param {string[]} notes
  */
 function explainStrict(root, notes) {
-  const target = existsSync(resolve(root, 'package.json'))
-    ? 'package.json'
-    : 'voseo.config.json'
+  // En package.json la configuración vive bajo la clave `voseo`; en el archivo
+  // propio, el objeto ES la configuración.
+  const [target, snippet] = existsSync(resolve(root, 'package.json'))
+    ? ['package.json', '"voseo": { "strict": true }']
+    : ['voseo.config.json', '{ "strict": true }']
 
-  notes.push(
-    `Para que falle el build, agrega esto a ${target}:\n` +
-      '    "voseo": { "strict": true }',
-  )
+  notes.push(`Para que falle el build, agrega esto a ${target}:\n    ${snippet}`)
 }
 
 /**

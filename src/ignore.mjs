@@ -35,13 +35,13 @@ export function matchSegment(pattern, text) {
   let starText = 0
 
   while (t < text.length) {
-    if (p < pattern.length && (pattern[p] === '?' || pattern[p] === text[t])) {
-      p += 1
-      t += 1
-    } else if (p < pattern.length && pattern[p] === '*') {
+    if (p < pattern.length && pattern[p] === '*') {
       starPattern = p
       starText = t
       p += 1
+    } else if (p < pattern.length && (pattern[p] === '?' || pattern[p] === text[t])) {
+      p += 1
+      t += 1
     } else if (starPattern !== -1) {
       p = starPattern + 1
       starText += 1
@@ -87,6 +87,11 @@ export function matchSegments(pattern, path) {
     }
   }
 
+  // Un `**` final exige al menos un segmento por consumir: `a/**` cubre lo que
+  // hay dentro de `a`, no `a` mismo. En cambio `a/**/b` sí admite cero, y ahí
+  // el `**` ya quedó atrás.
+  if (p === pattern.length - 1 && pattern[p] === '**') return false
+
   while (p < pattern.length && pattern[p] === '**') p += 1
 
   return p === pattern.length
@@ -128,22 +133,28 @@ function compileRule(line) {
 function matches(rule, file) {
   const path = file.split('/')
 
-  // Un patrón sin `/` puede aparecer en cualquier nivel, y uno de directorio
-  // alcanza a todo lo que cuelga de él.
+  // Un patrón sin `/` puede aparecer en cualquier nivel.
   const starts = rule.anchored ? [0] : path.map((_, index) => index)
 
   for (const start of starts) {
     const tail = path.slice(start)
 
-    if (rule.directory) {
-      // Alcanza con que el prefijo coincida: el resto es contenido.
-      for (let end = 1; end <= tail.length; end += 1) {
-        if (matchSegments(rule.segments, tail.slice(0, end)) && end < tail.length) return true
-      }
-      continue
+    // El patrón puede describir el archivo entero o, si describe un directorio
+    // intermedio, todo lo que cuelga de él: gitignore excluye el subárbol.
+    // `docs/legacy/` con barra exige que sea un directorio, así que nunca
+    // alcanza al archivo cuyo nombre completo coincide.
+    const shortest = rule.directory ? 1 : tail.length
+    const longest = rule.directory ? tail.length - 1 : tail.length
+
+    for (let end = shortest; end <= longest; end += 1) {
+      if (matchSegments(rule.segments, tail.slice(0, end))) return true
     }
 
-    if (matchSegments(rule.segments, tail)) return true
+    if (!rule.directory) {
+      for (let end = 1; end < tail.length; end += 1) {
+        if (matchSegments(rule.segments, tail.slice(0, end))) return true
+      }
+    }
   }
 
   return false

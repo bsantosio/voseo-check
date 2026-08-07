@@ -120,6 +120,7 @@ function parseArgs(args) {
 const SKIP_REASONS = {
   dirty: 'tiene cambios sin indexar; indexalos o usa --all',
   symlink: 'es un enlace simbólico',
+  hardlink: 'es un enlace duro y comparte contenido con otra ruta',
   outside: 'resuelve fuera del proyecto',
   unreadable: 'no se pudo leer',
   'not-utf8': 'no es UTF-8 y reescribirlo alteraría su codificación',
@@ -159,10 +160,14 @@ function runFix(findings, { config, selection, strict, format }) {
     extraTerms: config.extraTerms,
     allow: config.allow,
     root: projectRoot(),
-    dirty: selection.mode === 'all' ? new Set() : dirtyFiles(),
+    dirty: selection.mode === 'all' ? new Set() : dirtyFiles(selection.mode),
   })
 
   const failed = result.skipped.filter((entry) => entry.reason !== 'dirty').length
+  // Un archivo omitido conserva sus hallazgos: --fix no puede ablandar a --strict.
+  const omitted = new Set(result.skipped.map((entry) => entry.file))
+  const unreviewed = findings.filter((finding) => omitted.has(finding.file)).length
+  const outstanding = result.pending + unreviewed
 
   if (format === 'json') {
     console.log(
@@ -170,14 +175,14 @@ function runFix(findings, { config, selection, strict, format }) {
         {
           applied: result.applied,
           changed: result.changed,
-          pending: result.pending,
+          pending: outstanding,
           skipped: result.skipped,
         },
         null,
         2,
       ),
     )
-    return failed > 0 || (strict && result.pending > 0) ? 1 : 0
+    return failed > 0 || (strict && outstanding > 0) ? 1 : 0
   }
 
   console.log(`voseo-check: ${result.applied} corregido(s) en ${result.changed.length} archivo(s).`)
@@ -186,15 +191,15 @@ function runFix(findings, { config, selection, strict, format }) {
     console.log(`  omitido ${neutralizePath(file)}: ${SKIP_REASONS[reason] ?? reason}`)
   }
 
-  if (result.pending > 0) {
-    console.log(`  ${result.pending} sin corrección automática: los reescribe el autor.`)
+  if (outstanding > 0) {
+    console.log(`  ${outstanding} sin corregir: los reescribe el autor.`)
   }
 
   if (result.changed.length > 0 && selection.mode !== 'all') {
     console.log('\n  Revisa los cambios y agrégalos al índice cuando estés conforme.')
   }
 
-  return failed > 0 || (strict && result.pending > 0) ? 1 : 0
+  return failed > 0 || (strict && outstanding > 0) ? 1 : 0
 }
 
 /**

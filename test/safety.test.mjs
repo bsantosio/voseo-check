@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -168,5 +168,81 @@ describe('init no toca archivos ajenos', () => {
 
     assert.equal(code, 2, `debe fallar con mensaje, no con stack: ${stdout}`)
     assert.doesNotMatch(stdout, /at Object|node:internal/, 'sin stack trace crudo')
+  })
+})
+
+describe('exclusiones: semántica de gitignore', () => {
+  it('un patrón sin barra final excluye lo que hay dentro', () => {
+    const dir = repo({
+      'package.json': JSON.stringify({ voseo: { ignore: ['generado'] } }),
+      'generado/x.md': 'Tenés que verlo.\n',
+    })
+
+    assert.equal(cli(dir, ['--all', '--strict']).code, 0, 'generado/ debe quedar excluido')
+  })
+})
+
+describe('--fix en modo base', () => {
+  it('no corrige cuando el árbol difiere de HEAD', () => {
+    const dir = repo({ 'f.md': 'Base: vos querés algo\nsegunda\n' })
+    execFileSync('git', ['checkout', '-qb', 'rama'], { cwd: dir })
+    write(dir, { 'f.md': 'Base: vos querés algo\nsegunda\nvos sabés la respuesta\n' })
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-qm', 'nuevo')
+    // Ahora se indexa una línea al principio: las coordenadas de HEAD ya no valen.
+    write(dir, { 'f.md': 'nueva\nBase: vos querés algo\nsegunda\nvos sabés la respuesta\n' })
+    git(dir, 'add', 'f.md')
+
+    cli(dir, ['--base', 'master', '--fix'])
+
+    assert.match(
+      readFileSync(join(dir, 'f.md'), 'utf8'),
+      /Base: vos querés algo/,
+      'la línea de la base no se toca',
+    )
+  })
+})
+
+describe('--strict no se ablanda al agregar --fix', () => {
+  it('sale 1 si quedaron hallazgos sin revisar por estar sin indexar', () => {
+    const dir = repo({ 'doc.md': 'base\n' })
+    write(dir, { 'doc.md': 'base\nTenés que verlo.\n' })
+    git(dir, 'add', 'doc.md')
+    write(dir, { 'doc.md': 'base\nTenés que verlo.\nsin indexar\n' })
+
+    const conFix = cli(dir, ['--staged', '--strict', '--fix']).code
+    assert.notEqual(conFix, 0, '--fix no puede tragarse el hallazgo')
+  })
+})
+
+describe('init: enlaces y mensajes', () => {
+  it('no escribe a través de un enlace roto', () => {
+    const outside = join(mkdtempSync(join(tmpdir(), 'voseo-dangling-')), 'destino')
+    const dir = repo({ 'base.md': 'x\n' })
+    mkdirSync(join(dir, '.husky'), { recursive: true })
+    execFileSync('ln', ['-s', outside, join(dir, '.husky/pre-commit')])
+
+    cli(dir, ['init', '--yes'])
+
+    assert.ok(!existsSync(outside), 'no debe crear el destino del enlace')
+  })
+
+  it('indica la forma correcta para voseo.config.json', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'voseo-nopkg-'))
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+
+    const { stdout } = cli(dir, ['init', '--strict', '--yes'])
+
+    assert.doesNotMatch(stdout, /"voseo":\s*{\s*"strict"/, 'en ese archivo no va anidado')
+  })
+
+  it('no se confunde con el exec de husky', () => {
+    const dir = repo({ 'base.md': 'x\n' })
+    mkdirSync(join(dir, '.husky'), { recursive: true })
+    writeFileSync(join(dir, '.husky/pre-commit'), '#!/bin/sh\nexec < /dev/tty\n', 'utf8')
+
+    const { code } = cli(dir, ['init', '--yes'])
+
+    assert.equal(code, 0, 'exec < /dev/tty no reemplaza el shell')
   })
 })

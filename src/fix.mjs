@@ -16,7 +16,7 @@ import { dirname, relative, resolve } from 'node:path'
 import { detectInText, ESCAPE_HATCH } from './detect.mjs'
 
 /**
- * @typedef {'dirty' | 'symlink' | 'outside' | 'unreadable' | 'not-utf8' | 'write-failed'} SkipReason
+ * @typedef {'dirty' | 'symlink' | 'hardlink' | 'outside' | 'unreadable' | 'not-utf8' | 'write-failed'} SkipReason
  * @typedef {{ file: string, reason: SkipReason }} Skipped
  */
 
@@ -184,6 +184,18 @@ export function fixFiles(targets, options = {}) {
 
     if (!isInsideProject(full, root)) {
       skipped.push({ file, reason: 'outside' })
+      continue
+    }
+
+    // Un enlace duro comparte inodo: escribirlo modifica también su otro
+    // nombre, que puede estar fuera del proyecto.
+    try {
+      if (lstatSync(full).nlink > 1) {
+        skipped.push({ file, reason: 'hardlink' })
+        continue
+      }
+    } catch {
+      skipped.push({ file, reason: 'unreadable' })
       continue
     }
 
