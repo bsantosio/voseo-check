@@ -111,3 +111,31 @@ describe('--all --fix sigue siendo honesto', () => {
     assert.ok(readFileSync(join(dir, 'legacy.md')).equals(latin1), 'byte por byte igual')
   })
 })
+
+describe('rutas desde un subdirectorio', () => {
+  it('resuelve el argumento contra el cwd, no contra la raíz', () => {
+    const dir = repo({ 'sub/docs/a.md': 'Tenés en sub.\n', 'otro/b.md': 'Tenés en otro.\n' })
+
+    const { stdout } = cli(join(dir, 'sub'), ['--all', 'docs', '--format', 'json'])
+    const { findings } = JSON.parse(stdout)
+
+    assert.equal(findings.length, 1)
+    assert.equal(findings[0].file, 'sub/docs/a.md', 'la ruta reportada es relativa a la raíz')
+  })
+
+  it('«.» desde un subdirectorio abarca solo ese subdirectorio', () => {
+    const dir = repo({ 'sub/a.md': 'Tenés en sub.\n', 'otro/b.md': 'Tenés en otro.\n' })
+
+    const { stdout } = cli(join(dir, 'sub'), ['--all', '.', '--format', 'json'])
+
+    assert.equal(JSON.parse(stdout).count, 1)
+  })
+
+  it('sin argumentos revisa el proyecto entero desde donde sea', () => {
+    const dir = repo({ 'sub/a.md': 'Tenés en sub.\n', 'otro/b.md': 'Tenés en otro.\n' })
+
+    const { stdout } = cli(join(dir, 'sub'), ['--all', '--format', 'json'])
+
+    assert.equal(JSON.parse(stdout).count, 2)
+  })
+})

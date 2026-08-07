@@ -334,13 +334,12 @@ export function matchesPaths(file, paths) {
  * @returns {string}
  */
 export function normalizePath(raw) {
-  const posix = raw.replace(/\\/g, '/')
-  const relativeToCwd = posix.startsWith('/') ? relative(process.cwd(), posix) : posix
+  // Las rutas del repositorio son relativas a la raíz, así que un argumento
+  // escrito desde un subdirectorio hay que llevarlo a esa misma referencia.
+  const absolute = resolve(process.cwd(), raw)
+  const fromRoot = relative(resolveRoot(), absolute)
 
-  return relativeToCwd
-    .replace(/^\.$/, '')
-    .replace(/^\.\//, '')
-    .replace(/\/$/, '')
+  return fromRoot.split(sep).join('/').replace(/\/$/, '')
 }
 
 /**
